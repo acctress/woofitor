@@ -1,6 +1,7 @@
 use gpui::{
-    App, AppContext, Bounds, Context, IntoElement, ParentElement, QuitMode, Render, Styled,
-    TaskExt, Window, WindowBounds, WindowOptions, div, px, rgb, size, uniform_list,
+    App, AppContext, Bounds, Context, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    QuitMode, Render, Styled, TaskExt, Window, WindowBounds, WindowOptions, div, px, rgb, size,
+    uniform_list,
 };
 use std::ops::Range;
 
@@ -9,11 +10,13 @@ use woofitor_core::Buffer;
 
 struct EditorView {
     buffer: Buffer,
+    focus_handle: FocusHandle,
 }
 
 impl Render for EditorView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
+            .track_focus(&self.focus_handle)
             .size_full()
             .bg(rgb(0x151515))
             .text_sm()
@@ -36,6 +39,9 @@ impl Render for EditorView {
                 )
                 .size_full(),
             )
+            .on_key_down(|event, _, _| {
+                println!("{:?}", event.keystroke);
+            })
     }
 }
 
@@ -49,10 +55,16 @@ fn main() {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     ..Default::default()
                 },
-                |_, cx| {
-                    cx.new(|_| EditorView {
+                |window, cx| {
+                    let view = cx.new(|cx| EditorView {
                         buffer: Buffer::new(include_str!("main.rs")),
-                    })
+                        focus_handle: cx.focus_handle(),
+                    });
+
+                    let focus_handle = view.read(cx).focus_handle.clone();
+                    window.focus(&focus_handle, cx);
+
+                    view
                 },
             )
             .detach_and_log_err(cx);
