@@ -97,4 +97,31 @@ mod tests {
         assert_eq!(buf.line(0).unwrap(), s);
         assert_eq!(buf.line(1).unwrap(), "end");
     }
+
+    #[test]
+    fn line_col_positions() {
+        for (text, offset, expected) in [
+            ("abc", 0, (0, 0)),
+            ("abc", 2, (0, 2)),
+            ("ab\ncd", 3, (1, 0)),
+            ("ab\ncd", 4, (1, 1)),
+            ("ab\ncd", 5, (1, 2)),
+            ("a\r\nb", 3, (1, 0)),
+            ("é\nx", 2, (0, 2)),
+            ("", 0, (0, 0)),
+        ] {
+            let buf = Buffer::new(text);
+            assert_eq!(
+                buf.line_col(offset),
+                Some(expected),
+                "{text:?} at offset {offset}"
+            );
+        }
+    }
+
+    #[test]
+    fn line_col_out_of_range_is_none() {
+        let buf = Buffer::new("ab");
+        assert_eq!(buf.line_col(3), None);
+    }
 }

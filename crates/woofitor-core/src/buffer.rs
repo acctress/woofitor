@@ -34,6 +34,17 @@ impl Buffer {
         Some(line.trim_end_matches(['\n', '\r']).to_string())
     }
 
+    pub fn line_col(&self, offset: usize) -> Option<(usize, usize)> {
+        if offset > self.len() {
+            return None;
+        }
+
+        let line = self.rope.byte_to_line_idx(offset, LineType::LF_CR);
+        let line_start = self.rope.line_to_byte_idx(line, LineType::LF_CR);
+        let col = offset - line_start;
+        Some((line, col))
+    }
+
     pub fn apply(&mut self, edit: Edit) -> Result<Edit, EditError> {
         match (edit.start, edit.end) {
             (s, e) if s > e => return Err(EditError::Reversed),
