@@ -1,5 +1,6 @@
 pub mod buffer;
 pub mod edit;
+pub mod history;
 
 pub use buffer::Buffer;
 pub use edit::{Edit, EditError};
