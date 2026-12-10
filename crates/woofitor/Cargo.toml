@@ -1,9 +1,9 @@
 [package]
-name = "meowditor"
+name = "woofitor"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-meowditor_core.workspace = true
+woofitor_core.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true

@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: rustup update stable
-      - run: cargo build --release -p meowditor
-      - run: gh release create ${{ github.ref_name }} target/release/meowditor.exe --generate-notes
+      - run: cargo build --release -p woofitor
+      - run: gh release create ${{ github.ref_name }} target/release/woofitor.exe --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
