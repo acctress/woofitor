@@ -2615,22 +2615,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "meowditor"
-version = "0.1.0"
-dependencies = [
- "gpui",
- "gpui_platform",
- "meowditor_core",
-]
-
-[[package]]
-name = "meowditor_core"
-version = "0.1.0"
-dependencies = [
- "ropey",
-]
-
-[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5625,6 +5609,22 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "woofitor"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "gpui_platform",
+ "woofitor_core",
+]
+
+[[package]]
+name = "woofitor_core"
+version = "0.1.0"
+dependencies = [
+ "ropey",
+]
 
 [[package]]
 name = "writeable"

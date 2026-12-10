@@ -1,5 +1,5 @@
 [package]
-name = "meowditor_core"
+name = "woofitor_core"
 version.workspace = true
 edition.workspace = true
 
