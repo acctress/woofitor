@@ -45,4 +45,56 @@ mod tests {
         }
         assert_eq!(buf.to_string(), "méow");
     }
+
+    #[test]
+    fn empty_line_gives_expected() {
+        let buf = Buffer::new("");
+        assert_eq!(buf.len_lines(), 1);
+        assert_eq!(buf.line(0).unwrap(), "");
+    }
+
+    #[test]
+    fn line_one_is() {
+        let buf = Buffer::new("abc");
+        assert_eq!(buf.len_lines(), 1);
+        assert_eq!(buf.line(0).unwrap(), "abc");
+    }
+
+    #[test]
+    fn two_lines() {
+        let buf = Buffer::new("a\nb");
+        assert_eq!(buf.len_lines(), 2);
+        assert_eq!(buf.line(0).unwrap(), "a");
+        assert_eq!(buf.line(1).unwrap(), "b");
+    }
+
+    #[test]
+    fn empty_last_line() {
+        let buf = Buffer::new("a\n");
+        assert_eq!(buf.len_lines(), 2);
+        assert_eq!(buf.line(0).unwrap(), "a");
+        assert_eq!(buf.line(1).unwrap(), "");
+    }
+
+    #[test]
+    fn line_strips_crlf() {
+        let buf = Buffer::new("a\r\nb");
+        assert_eq!(buf.len_lines(), 2);
+        assert_eq!(buf.line(0).unwrap(), "a");
+        assert_eq!(buf.line(1).unwrap(), "b");
+    }
+
+    #[test]
+    fn line_out_of_range_is_none() {
+        let buf = Buffer::new("a\nb");
+        assert_eq!(buf.line(buf.len_lines()), None);
+    }
+
+    #[test]
+    fn long_line_spanning_chunks() {
+        let s = "x".repeat(10_000);
+        let buf = Buffer::new(&format!("{s}\nend"));
+        assert_eq!(buf.line(0).unwrap(), s);
+        assert_eq!(buf.line(1).unwrap(), "end");
+    }
 }

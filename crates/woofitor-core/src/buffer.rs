@@ -1,5 +1,5 @@
 use crate::edit::{Edit, EditError};
-use ropey::Rope;
+use ropey::{LineType, Rope};
 use std::fmt::Formatter;
 
 pub struct Buffer {
@@ -17,8 +17,21 @@ impl Buffer {
         self.rope.len()
     }
 
+    pub fn len_lines(&self) -> usize {
+        self.rope.len_lines(LineType::LF_CR)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    pub fn line(&self, idx: usize) -> Option<String> {
+        if idx >= self.len_lines() {
+            return None;
+        }
+
+        let line = self.rope.line(idx, LineType::LF_CR).to_string();
+        Some(line.trim_end_matches(['\n', '\r']).to_string())
     }
 
     pub fn apply(&mut self, edit: Edit) -> Result<Edit, EditError> {
