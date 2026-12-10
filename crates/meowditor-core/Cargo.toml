@@ -2,3 +2,6 @@
 name = "meowditor_core"
 version.workspace = true
 edition.workspace = true
+
+[dependencies]
+ropey.workspace = true
