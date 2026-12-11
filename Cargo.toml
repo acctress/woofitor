@@ -10,4 +10,10 @@ edition = "2024"
 woofitor_core = { path = "crates/woofitor-core" }
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit"] }
-ropey = "=2.0.0-beta.1"
+ropey = { version = "=2.0.0-beta.1", features = ["metric_utf16"] }
+
+[profile.release]
+strip = true
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
