@@ -305,7 +305,7 @@ impl Render for EditorView {
                                         .text_system()
                                         .shape_line(text.clone().into(), font_size, &[run], None)
                                         .x_for_index(cursor_col.min(text.len()));
-                                    if (i, x) != (this.caret.line, this.caret.x) {
+                                    if i != this.caret.line || x != this.caret.x {                                        
                                         this.caret = Caret {
                                             line: i,
                                             x,
