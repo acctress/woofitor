@@ -1,6 +1,7 @@
 use crate::edit::{Edit, EditError};
 use ropey::{LineType, Rope};
 use std::fmt::Formatter;
+use std::ops::Range;
 
 pub struct Buffer {
     rope: Rope,
@@ -64,6 +65,65 @@ impl Buffer {
             end: edit.start + edit.text.len(),
             text: original,
         })
+    }
+
+    pub fn text(&self, range: Range<usize>) -> String {
+        self.rope.slice(range).to_string()
+    }
+
+    pub fn prev_boundary(&self, offset: usize) -> usize {
+        if offset == 0 {
+            return 0;
+        }
+
+        let p = self.rope.floor_char_boundary(offset - 1);
+        if p > 0 && self.rope.byte(p) == b'\n' && self.rope.byte(p - 1) == b'\r' {
+            p - 1
+        } else {
+            p
+        }
+    }
+
+    pub fn next_boundary(&self, offset: usize) -> usize {
+        if offset >= self.len() {
+            return self.len();
+        }
+
+        if self.rope.byte(offset) == b'\r'
+            && offset + 1 < self.len()
+            && self.rope.byte(offset + 1) == b'\n'
+        {
+            offset + 2
+        } else {
+            self.rope.ceil_char_boundary(offset + 1)
+        }
+    }
+
+    pub fn offset_at(&self, line: usize, char_col: usize) -> usize {
+        let line = line.min(self.len_lines().saturating_sub(1));
+        let start = self.rope.line_to_byte_idx(line, LineType::LF_CR);
+        let text = self.line(line).unwrap_or_default();
+        let col = text
+            .char_indices()
+            .nth(char_col)
+            .map_or(text.len(), |(i, _)| i);
+        start + col
+    }
+
+    pub fn char_col(&self, offset: usize) -> usize {
+        let (line, byte_col) = self.line_col(offset.min(self.len())).unwrap_or((0, 0));
+        let text = self.line(line).unwrap_or_default();
+        text.char_indices()
+            .take_while(|&(i, _)| i < byte_col)
+            .count()
+    }
+
+    pub fn to_utf16(&self, byte_idx: usize) -> usize {
+        self.rope.byte_to_utf16_idx(byte_idx.min(self.len()))
+    }
+
+    pub fn from_utf16(&self, idx: usize) -> usize {
+        self.rope.utf16_to_byte_idx(idx.min(self.rope.len_utf16()))
     }
 }
 
