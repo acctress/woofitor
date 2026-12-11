@@ -124,4 +124,77 @@ mod tests {
         let buf = Buffer::new("ab");
         assert_eq!(buf.line_col(3), None);
     }
+
+    const WHATEVER: &str = "a\r\né😀";
+
+    #[test]
+    fn next_boundary_steps_chars_and_crlf() {
+        let buf = Buffer::new(WHATEVER);
+        let steps: Vec<usize> = std::iter::successors(Some(0), |&o| Some(buf.next_boundary(o)))
+            .take(6)
+            .collect();
+        assert_eq!(steps, [0, 1, 3, 5, 9, 9]);
+    }
+
+    #[test]
+    fn prev_boundary_steps_chars_and_crlf() {
+        let buf = Buffer::new(WHATEVER);
+        let steps: Vec<usize> = std::iter::successors(Some(9), |&o| Some(buf.prev_boundary(o)))
+            .take(6)
+            .collect();
+        assert_eq!(steps, [9, 5, 3, 1, 0, 0]);
+    }
+
+    #[test]
+    fn boundaries_on_empty_buffer() {
+        let buf = Buffer::new("");
+        assert_eq!(buf.next_boundary(0), 0);
+        assert_eq!(buf.prev_boundary(0), 0);
+    }
+
+    #[test]
+    fn utf16_round_trip() {
+        let buf = Buffer::new(WHATEVER);
+        for (byte, utf16) in [(0, 0), (3, 3), (5, 4), (9, 6)] {
+            assert_eq!(buf.to_utf16(byte), utf16);
+            assert_eq!(buf.from_utf16(utf16), byte);
+        }
+    }
+
+    #[test]
+    fn utf16_clamps_out_of_range() {
+        let buf = Buffer::new(WHATEVER);
+        assert_eq!(buf.to_utf16(99), 6);
+        assert_eq!(buf.from_utf16(99), 9);
+        assert_eq!(Buffer::new("").to_utf16(0), 0);
+        assert_eq!(Buffer::new("").from_utf16(5), 0);
+    }
+
+    #[test]
+    fn text_slices_bytes() {
+        let buf = Buffer::new(WHATEVER);
+        assert_eq!(buf.text(3..9), "é😀");
+        assert_eq!(buf.text(0..0), "");
+    }
+
+    const LINES: &str = "héllo\r\nab\r\n😀xyz";
+
+    #[test]
+    fn offset_at_counts_chars_and_clamps() {
+        let buf = Buffer::new(LINES);
+        assert_eq!(buf.offset_at(0, 2), 3);
+        assert_eq!(buf.offset_at(1, 99), 10);
+        assert_eq!(buf.offset_at(2, 1), 16);
+        assert_eq!(buf.offset_at(99, 0), 12);
+        assert_eq!(Buffer::new("").offset_at(0, 5), 0);
+    }
+
+    #[test]
+    fn char_col_inverts_offset_at() {
+        let buf = Buffer::new(LINES);
+        for (line, col) in [(0, 0), (0, 2), (0, 5), (1, 2), (2, 1), (2, 4)] {
+            assert_eq!(buf.char_col(buf.offset_at(line, col)), col);
+        }
+        assert_eq!(Buffer::new("").char_col(0), 0);
+    }
 }
