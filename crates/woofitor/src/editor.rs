@@ -13,7 +13,9 @@ use woofitor_core::{Buffer, Edit};
 
 actions!(
     editor,
-    [Backspace, Delete, Enter, Left, Right, Up, Down, Home, End]
+    [
+        Backspace, Delete, Enter, Left, Right, Up, Down, Home, End, Undo, Redo
+    ]
 );
 
 pub struct EditorView {
@@ -141,6 +143,20 @@ impl EditorView {
         window.notify_text_input_changed(&self.focus_handle);
     }
 
+    fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
+        if let Ok(Some(range)) = self.history.undo(&mut self.buffer) {
+            self.move_to(range.end, window, cx);
+            window.notify_text_input_changed(&self.focus_handle);
+        }
+    }
+
+    fn redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
+        if let Ok(Some(range)) = self.history.redo(&mut self.buffer) {
+            self.move_to(range.end, window, cx);
+            window.notify_text_input_changed(&self.focus_handle);
+        }
+    }
+
     fn range_from_utf16(&self, r: &Range<usize>) -> Range<usize> {
         self.buffer.from_utf16(r.start)..self.buffer.from_utf16(r.end)
     }
@@ -262,6 +278,8 @@ impl Render for EditorView {
             .on_action(cx.listener(Self::down))
             .on_action(cx.listener(Self::home))
             .on_action(cx.listener(Self::end))
+            .on_action(cx.listener(Self::undo))
+            .on_action(cx.listener(Self::redo))
             .relative()
             .size_full()
             .bg(rgb(0x151515))
@@ -305,7 +323,7 @@ impl Render for EditorView {
                                         .text_system()
                                         .shape_line(text.clone().into(), font_size, &[run], None)
                                         .x_for_index(cursor_col.min(text.len()));
-                                    if i != this.caret.line || x != this.caret.x {                                        
+                                    if i != this.caret.line || x != this.caret.x {
                                         this.caret = Caret {
                                             line: i,
                                             x,
@@ -341,6 +359,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("down", Down, Some("Editor")),
         KeyBinding::new("home", Home, Some("Editor")),
         KeyBinding::new("end", End, Some("Editor")),
+        KeyBinding::new("ctrl-z", Undo, Some("Editor")),
+        KeyBinding::new("ctrl-y", Redo, Some("Editor")),
+        KeyBinding::new("ctrl-shift-z", Redo, Some("Editor")),
     ]);
 }
 

@@ -2,6 +2,7 @@ use crate::{
     buffer::Buffer,
     edit::{Edit, EditError},
 };
+use std::ops::Range;
 
 #[derive(Default)]
 pub struct History {
@@ -17,22 +18,26 @@ impl History {
         Ok(())
     }
 
-    pub fn undo(&mut self, buf: &mut Buffer) -> Result<bool, EditError> {
+    pub fn undo(&mut self, buf: &mut Buffer) -> Result<Option<Range<usize>>, EditError> {
         let Some(e) = self.undo.pop() else {
-            return Ok(false);
+            return Ok(None);
         };
+
+        let change = e.start..e.start + e.text.len();
         let inv = buf.apply(e)?;
         self.redo.push(inv);
-        Ok(true)
+        Ok(Some(change))
     }
 
-    pub fn redo(&mut self, buf: &mut Buffer) -> Result<bool, EditError> {
+    pub fn redo(&mut self, buf: &mut Buffer) -> Result<Option<Range<usize>>, EditError> {
         let Some(e) = self.redo.pop() else {
-            return Ok(false);
+            return Ok(None);
         };
+
+        let change = e.start..e.start + e.text.len();
         let inv = buf.apply(e)?;
         self.undo.push(inv);
-        Ok(true)
+        Ok(Some(change))
     }
 }
 
@@ -57,14 +62,14 @@ mod tests {
         history.apply(&mut buf, edit(7, 12, "there")).unwrap();
         assert_eq!(buf.to_string(), "hello, there");
 
-        assert!(history.undo(&mut buf).unwrap());
+        assert!(history.undo(&mut buf).unwrap().is_some());
         assert_eq!(buf.to_string(), "hello, world");
-        assert!(history.undo(&mut buf).unwrap());
+        assert!(history.undo(&mut buf).unwrap().is_some());
         assert_eq!(buf.to_string(), "hello world");
 
-        assert!(history.redo(&mut buf).unwrap());
+        assert!(history.redo(&mut buf).unwrap().is_some());
         assert_eq!(buf.to_string(), "hello, world");
-        assert!(history.redo(&mut buf).unwrap());
+        assert!(history.redo(&mut buf).unwrap().is_some());
         assert_eq!(buf.to_string(), "hello, there");
     }
 
@@ -77,17 +82,17 @@ mod tests {
         history.undo(&mut buf).unwrap();
         history.apply(&mut buf, edit(0, 4, "woof")).unwrap();
 
-        assert!(!history.redo(&mut buf).unwrap());
+        assert!(history.redo(&mut buf).unwrap().is_none());
         assert_eq!(buf.to_string(), "woof");
     }
 
     #[test]
-    fn empty_stacks_return_false() {
+    fn empty_stacks_return_none() {
         let mut buf = Buffer::new("meow");
         let mut history = History::default();
 
-        assert!(!history.undo(&mut buf).unwrap());
-        assert!(!history.redo(&mut buf).unwrap());
+        assert!(history.undo(&mut buf).unwrap().is_none());
+        assert!(history.redo(&mut buf).unwrap().is_none());
         assert_eq!(buf.to_string(), "meow");
     }
 
@@ -103,7 +108,17 @@ mod tests {
             history.apply(&mut buf, edit(0, 99, "")).unwrap_err(),
             EditError::OutOfBounds
         );
-        assert!(history.redo(&mut buf).unwrap());
+        assert!(history.redo(&mut buf).unwrap().is_some());
         assert_eq!(buf.to_string(), "meow!");
+    }
+
+    #[test]
+    fn undo_returns_restored_range() {
+        let mut buf = Buffer::new("hello world");
+        let mut history = History::default();
+
+        history.apply(&mut buf, edit(6, 11, "there")).unwrap();
+        assert_eq!(history.undo(&mut buf).unwrap(), Some(6..11));
+        assert_eq!(history.redo(&mut buf).unwrap(), Some(6..11));
     }
 }
