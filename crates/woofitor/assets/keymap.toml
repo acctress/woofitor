@@ -1,0 +1,94 @@
+[[binding]]
+context = "Workspace"
+
+[binding.keys]
+"ctrl-n" = "workspace::NewFile"
+"ctrl-o" = "workspace::Open"
+"ctrl-w" = "workspace::CloseTab"
+"ctrl-tab" = "workspace::NextTab"
+"ctrl-shift-tab" = "workspace::PrevTab"
+"ctrl-shift-e" = "workspace::ToggleExplorer"
+"ctrl-shift-g" = "workspace::ToggleGit"
+"ctrl-shift-p" = "command_palette::Toggle"
+"f1" = "command_palette::Toggle"
+"ctrl-k ctrl-t" = "theme_selector::Toggle"
+"ctrl-g" = "go_to_line::Toggle"
+
+[[binding]]
+context = "Editor"
+
+[binding.keys]
+"backspace" = "editor::Backspace"
+"delete" = "editor::Delete"
+"enter" = "editor::Enter"
+"left" = "editor::Left"
+"right" = "editor::Right"
+"up" = "editor::Up"
+"down" = "editor::Down"
+"home" = "editor::Home"
+"end" = "editor::End"
+"ctrl-z" = "editor::Undo"
+"ctrl-y" = "editor::Redo"
+"ctrl-shift-z" = "editor::Redo"
+"shift-left" = "editor::SelectLeft"
+"shift-right" = "editor::SelectRight"
+"shift-up" = "editor::SelectUp"
+"shift-down" = "editor::SelectDown"
+"shift-home" = "editor::SelectHome"
+"shift-end" = "editor::SelectEnd"
+"ctrl-a" = "editor::SelectAll"
+"ctrl-left" = "editor::WordLeft"
+"ctrl-right" = "editor::WordRight"
+"ctrl-shift-left" = "editor::SelectWordLeft"
+"ctrl-shift-right" = "editor::SelectWordRight"
+"ctrl-backspace" = "editor::DeleteWordLeft"
+"ctrl-delete" = "editor::DeleteWordRight"
+"ctrl-c" = "editor::Copy"
+"ctrl-insert" = "editor::Copy"
+"ctrl-x" = "editor::Cut"
+"shift-delete" = "editor::Cut"
+"ctrl-v" = "editor::Paste"
+"shift-insert" = "editor::Paste"
+
+[[binding]]
+context = "Editor && mode == full"
+
+[binding.keys]
+"ctrl-s" = "editor::Save"
+"ctrl-shift-s" = "editor::SaveAs"
+"shift-alt-up" = "editor::DuplicateLineUp"
+"shift-alt-down" = "editor::DuplicateLineDown"
+"alt-up" = "editor::MoveLineUp"
+"alt-down" = "editor::MoveLineDown"
+"ctrl-f" = "find::Find"
+"ctrl-h" = "find::FindReplace"
+"f3" = "find::FindNext"
+"shift-f3" = "find::FindPrevious"
+"escape" = "find::CloseFind"
+
+[[binding]]
+context = "FindBar"
+
+[binding.keys]
+"shift-enter" = "find::FindPrevious"
+"ctrl-shift-1" = "find::ReplaceNext"
+"ctrl-alt-enter" = "find::ReplaceAll"
+"alt-c" = "find::ToggleCaseSensitive"
+"alt-w" = "find::ToggleWholeWord"
+"alt-r" = "find::ToggleRegex"
+
+[[binding]]
+context = "Picker > Editor"
+
+[binding.keys]
+"up" = "picker::SelectPrevious"
+"down" = "picker::SelectNext"
+"enter" = "picker::Confirm"
+"escape" = "picker::Cancel"
+
+[[binding]]
+context = "GoToLine > Editor"
+
+[binding.keys]
+"enter" = "go_to_line::Confirm"
+"escape" = "go_to_line::Cancel"

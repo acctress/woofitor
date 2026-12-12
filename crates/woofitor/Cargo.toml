@@ -7,3 +7,6 @@ edition.workspace = true
 woofitor_core.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
+serde.workspace = true
+toml.workspace = true
+toml_edit.workspace = true

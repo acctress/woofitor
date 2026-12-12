@@ -1,0 +1,14 @@
+# woofitor config
+# copy to:
+#   window: %APPDATA%\woofitor\config.toml
+#   macos:   ~/Library/Application Support/woofitor/config.toml
+#   linux:   ~/.config/woofitor/config.toml
+theme = "woofitor-dark"
+
+[editor]
+line_numbers = true
+
+[font]
+family = "JetBrainsMono NFM"
+size = 14.0
+line_height = 20.0

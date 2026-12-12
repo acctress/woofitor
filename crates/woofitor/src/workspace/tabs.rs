@@ -1,0 +1,255 @@
+use gpui::{
+    AppContext, Context, Entity, Focusable, PathPromptOptions, PromptLevel, Subscription, Window,
+    actions,
+};
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+
+use woofitor_core::{Document, DocumentError};
+
+use super::Workspace;
+use crate::editor::EditorView;
+
+actions!(workspace, [NewFile, Open, CloseTab, NextTab, PrevTab]);
+
+pub(super) struct Tab {
+    pub editor: Entity<EditorView>,
+    _changed: Subscription,
+}
+
+impl Workspace {
+    pub fn new_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.add_tab(Document::new(), window, cx);
+    }
+
+    pub fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let path = std::path::absolute(&path).unwrap_or(path);
+        if self.activate_path(&path, window, cx) {
+            return;
+        }
+
+        let load = cx.background_spawn(async move { load(path) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = load.await;
+            this.update_in(cx, |this, window, cx| match result {
+                Ok(document) => {
+                    if !document
+                        .path()
+                        .is_some_and(|p| this.activate_path(p, window, cx))
+                    {
+                        this.add_tab(document, window, cx);
+                    }
+                }
+                Err((path, err)) => eprintln!("woofitor: can't open {}: {err}", path.display()),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.active = index;
+        let editor = self.tabs[index].editor.clone();
+        window.focus(&editor.focus_handle(cx), cx);
+        self.status_bar
+            .update(cx, |bar, cx| bar.set_editor(Some(editor), cx));
+        cx.notify();
+    }
+
+    pub(super) fn close_tab(
+        &mut self,
+        editor: Entity<EditorView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (dirty, name) = {
+            let document = editor.read(cx).document();
+            (document.is_dirty(), document.name())
+        };
+        if !dirty {
+            self.remove_tab(&editor, window, cx);
+            return;
+        }
+
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!("Save changes to {name}?"),
+            Some("Your changes will be lost if you don't save them."),
+            &["Save", "Don't Save", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let close = match answer.await {
+                Ok(0) => match editor.update_in(cx, |e, window, cx| e.save_document(window, cx)) {
+                    Ok(save) => save.await,
+                    Err(_) => false,
+                },
+                Ok(1) => true,
+                _ => false,
+            };
+            if close {
+                this.update_in(cx, |this, window, cx| this.remove_tab(&editor, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    pub fn request_window_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let dirty: Vec<_> = self
+            .tabs
+            .iter()
+            .map(|tab| tab.editor.clone())
+            .filter(|editor| editor.read(cx).document().is_dirty())
+            .collect();
+        let message = match dirty.as_slice() {
+            [] => return true,
+            [one] => format!("Save changes to {}?", one.read(cx).document().name()),
+            many => format!("Save changes to {} files?", many.len()),
+        };
+
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &message,
+            Some("Your changes will be lost if you don't save them."),
+            &["Save All", "Don't Save", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(window, async move |_, cx| {
+            let close = match answer.await {
+                Ok(0) => {
+                    let mut saved_all = true;
+                    for editor in dirty {
+                        saved_all = match editor
+                            .update_in(cx, |e, window, cx| e.save_document(window, cx))
+                        {
+                            Ok(save) => save.await,
+                            Err(_) => false,
+                        };
+                        if !saved_all {
+                            break;
+                        }
+                    }
+                    saved_all
+                }
+                Ok(1) => true,
+                _ => false,
+            };
+            if close {
+                cx.update(|window, _| window.remove_window()).ok();
+            }
+        })
+        .detach();
+        false
+    }
+
+    pub(super) fn new_file_action(
+        &mut self,
+        _: &NewFile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.new_file(window, cx);
+    }
+
+    pub(super) fn open_action(&mut self, _: &Open, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            this.update_in(cx, |this, window, cx| {
+                for path in paths {
+                    this.open(path, window, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn close_tab_action(
+        &mut self,
+        _: &CloseTab,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(tab) = self.tabs.get(self.active) {
+            self.close_tab(tab.editor.clone(), window, cx);
+        }
+    }
+
+    pub(super) fn next_tab(&mut self, _: &NextTab, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.tabs.is_empty() {
+            self.activate((self.active + 1) % self.tabs.len(), window, cx);
+        }
+    }
+
+    pub(super) fn prev_tab(&mut self, _: &PrevTab, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.tabs.is_empty() {
+            let len = self.tabs.len();
+            self.activate((self.active + len - 1) % len, window, cx);
+        }
+    }
+
+    fn add_tab(&mut self, document: Document, window: &mut Window, cx: &mut Context<Self>) {
+        let editor = cx.new(|cx| EditorView::new(document, cx));
+        let _changed = cx.observe(&editor, |_, _, cx| cx.notify());
+        self.tabs.push(Tab { editor, _changed });
+        self.activate(self.tabs.len() - 1, window, cx);
+    }
+
+    fn activate_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let found = self
+            .tabs
+            .iter()
+            .position(|tab| tab.editor.read(cx).document().path() == Some(path));
+        if let Some(index) = found {
+            self.activate(index, window, cx);
+        }
+        found.is_some()
+    }
+
+    fn remove_tab(
+        &mut self,
+        editor: &Entity<EditorView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(index) = self.tabs.iter().position(|tab| &tab.editor == editor) else {
+            return;
+        };
+        self.tabs.remove(index);
+
+        if self.tabs.is_empty() {
+            self.active = 0;
+            self.status_bar
+                .update(cx, |bar, cx| bar.set_editor(None, cx));
+            window.focus(&self.focus_handle, cx);
+            cx.notify();
+            return;
+        }
+
+        let active = if index < self.active || self.active >= self.tabs.len() {
+            self.active - 1
+        } else {
+            self.active
+        };
+        self.activate(active, window, cx);
+    }
+}
+
+fn load(path: PathBuf) -> Result<Document, (PathBuf, DocumentError)> {
+    match Document::open(&path) {
+        Ok(document) => Ok(document),
+        Err(DocumentError::Io(err)) if err.kind() == ErrorKind::NotFound => {
+            Ok(Document::with_path(path))
+        }
+        Err(err) => Err((path, err)),
+    }
+}

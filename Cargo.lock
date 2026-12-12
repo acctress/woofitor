@@ -5616,6 +5616,9 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "gpui_platform",
+ "serde",
+ "toml 1.2.3+spec-1.1.0",
+ "toml_edit",
  "woofitor_core",
 ]
 
@@ -5623,6 +5626,7 @@ dependencies = [
 name = "woofitor_core"
 version = "0.1.0"
 dependencies = [
+ "regex",
  "ropey",
 ]
 

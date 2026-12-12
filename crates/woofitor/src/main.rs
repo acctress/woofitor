@@ -1,5 +1,14 @@
+mod command_palette;
+pub mod context_menu;
 mod editor;
+mod find_bar;
+mod go_to_line;
+mod keymap;
+mod picker;
+mod settings;
 mod status_bar;
+mod theme;
+mod theme_selector;
 mod ui;
 mod workspace;
 
@@ -8,7 +17,6 @@ use gpui::{
 };
 
 use gpui_platform::application;
-use woofitor_core::Buffer;
 
 use workspace::Workspace;
 
@@ -18,7 +26,8 @@ fn main() {
         .run(|cx: &mut App| {
             let bounds = Bounds::centered(None, size(px(500.0), px(500.0)), cx);
 
-            editor::bind_keys(cx);
+            cx.set_global(settings::Settings::load());
+            keymap::load(cx);
 
             cx.open_window(
                 WindowOptions {
@@ -26,8 +35,20 @@ fn main() {
                     ..Default::default()
                 },
                 |window, cx| {
-                    let view =
-                        cx.new(|cx| Workspace::new(Buffer::new(include_str!("main.rs")), cx));
+                    let view = cx.new(Workspace::new);
+                    view.update(cx, |workspace, cx| match std::env::args_os().nth(1) {
+                        Some(path) => workspace.open(path.into(), window, cx),
+                        None => workspace.new_file(window, cx),
+                    });
+
+                    let workspace = view.downgrade();
+                    window.on_window_should_close(cx, move |window, cx| {
+                        workspace
+                            .update(cx, |workspace, cx| {
+                                workspace.request_window_close(window, cx)
+                            })
+                            .unwrap_or(true)
+                    });
 
                     window.focus(&view.focus_handle(cx), cx);
 
