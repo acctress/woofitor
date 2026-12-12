@@ -1,4 +1,7 @@
 mod editor;
+mod status_bar;
+mod ui;
+mod workspace;
 
 use gpui::{
     App, AppContext, Bounds, Focusable, QuitMode, TaskExt, WindowBounds, WindowOptions, px, size,
@@ -7,7 +10,7 @@ use gpui::{
 use gpui_platform::application;
 use woofitor_core::Buffer;
 
-use editor::EditorView;
+use workspace::Workspace;
 
 fn main() {
     application()
@@ -24,7 +27,7 @@ fn main() {
                 },
                 |window, cx| {
                     let view =
-                        cx.new(|cx| EditorView::new(Buffer::new(include_str!("main.rs")), cx));
+                        cx.new(|cx| Workspace::new(Buffer::new(include_str!("main.rs")), cx));
 
                     window.focus(&view.focus_handle(cx), cx);
 
