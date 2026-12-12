@@ -1,9 +1,16 @@
 pub mod buffer;
+pub mod document;
 pub mod edit;
+pub mod fuzzy;
 pub mod history;
+mod lines;
+pub mod search;
+mod word;
 
 pub use buffer::Buffer;
+pub use document::{Document, DocumentError, LineEnding, Saved, Snapshot};
 pub use edit::{Edit, EditError};
+pub use lines::LineEdit;
 
 #[cfg(test)]
 mod tests {
@@ -196,5 +203,15 @@ mod tests {
             assert_eq!(buf.char_col(buf.offset_at(line, col)), col);
         }
         assert_eq!(Buffer::new("").char_col(0), 0);
+    }
+
+    #[test]
+    fn line_range_includes_the_line_break() {
+        let buf = Buffer::new("ab\r\ncd\nef");
+        assert_eq!(buf.line_range_at(1), 0..4);
+        assert_eq!(buf.line_range_at(4), 4..7);
+        assert_eq!(buf.line_range_at(9), 7..9);
+        assert_eq!(buf.line_range_at(99), 7..9);
+        assert_eq!(Buffer::new("").line_range_at(0), 0..0);
     }
 }

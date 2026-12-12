@@ -4,11 +4,31 @@ use crate::{
 };
 use std::ops::Range;
 
-#[derive(Default)]
+struct Entry {
+    edit: Edit,
+    state: u64,
+}
+
 pub struct History {
-    undo: Vec<Edit>,
-    redo: Vec<Edit>,
+    undo: Vec<Entry>,
+    redo: Vec<Entry>,
     sealed: bool,
+    state: u64,
+    next_state: u64,
+    saved: Option<u64>,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self {
+            undo: Vec::new(),
+            redo: Vec::new(),
+            sealed: false,
+            state: 0,
+            next_state: 1,
+            saved: Some(0),
+        }
+    }
 }
 
 impl History {
@@ -16,41 +36,75 @@ impl History {
         let inv = buf.apply(edit)?;
         self.redo.clear();
 
-        let merged = !self.sealed && self.undo.last_mut().is_some_and(|t| merge(t, &inv));
+        let merged = !self.sealed
+            && self
+                .undo
+                .last_mut()
+                .is_some_and(|t| merge(&mut t.edit, &inv));
         if !merged {
-            self.undo.push(inv);
+            self.undo.push(Entry {
+                edit: inv,
+                state: self.state,
+            });
         }
 
+        self.state = self.next_state;
+        self.next_state += 1;
         self.sealed = false;
         Ok(())
     }
 
     pub fn undo(&mut self, buf: &mut Buffer) -> Result<Option<Range<usize>>, EditError> {
-        let Some(e) = self.undo.pop() else {
+        let Some(entry) = self.undo.pop() else {
             return Ok(None);
         };
 
-        let change = e.start..e.start + e.text.len();
-        let inv = buf.apply(e)?;
-        self.redo.push(inv);
+        let change = entry.edit.start..entry.edit.start + entry.edit.text.len();
+        let inv = buf.apply(entry.edit)?;
+        self.redo.push(Entry {
+            edit: inv,
+            state: self.state,
+        });
+        self.state = entry.state;
         self.sealed = true;
         Ok(Some(change))
     }
 
     pub fn redo(&mut self, buf: &mut Buffer) -> Result<Option<Range<usize>>, EditError> {
-        let Some(e) = self.redo.pop() else {
+        let Some(entry) = self.redo.pop() else {
             return Ok(None);
         };
 
-        let change = e.start..e.start + e.text.len();
-        let inv = buf.apply(e)?;
-        self.undo.push(inv);
+        let change = entry.edit.start..entry.edit.start + entry.edit.text.len();
+        let inv = buf.apply(entry.edit)?;
+        self.undo.push(Entry {
+            edit: inv,
+            state: self.state,
+        });
+        self.state = entry.state;
         self.sealed = true;
         Ok(Some(change))
     }
 
+    pub fn state(&self) -> u64 {
+        self.state
+    }
+
     pub fn break_group(&mut self) {
         self.sealed = true;
+    }
+
+    pub fn checkpoint(&mut self) -> u64 {
+        self.sealed = true;
+        self.state
+    }
+
+    pub fn mark_saved(&mut self, state: u64) {
+        self.saved = Some(state);
+    }
+
+    pub fn is_saved(&self) -> bool {
+        self.saved == Some(self.state)
     }
 }
 
@@ -159,5 +213,82 @@ mod tests {
         history.apply(&mut buf, edit(6, 11, "there")).unwrap();
         assert_eq!(history.undo(&mut buf).unwrap(), Some(6..11));
         assert_eq!(history.redo(&mut buf).unwrap(), Some(6..11));
+    }
+
+    #[test]
+    fn new_history_is_saved() {
+        assert!(History::default().is_saved());
+    }
+
+    #[test]
+    fn undo_back_to_save_is_clean() {
+        let mut buf = Buffer::new("meow");
+        let mut history = History::default();
+
+        history.apply(&mut buf, edit(4, 4, "!")).unwrap();
+        assert!(!history.is_saved());
+        history.undo(&mut buf).unwrap();
+        assert!(history.is_saved());
+        history.redo(&mut buf).unwrap();
+        assert!(!history.is_saved());
+    }
+
+    #[test]
+    fn typing_after_save_does_not_merge_into_saved_state() {
+        let mut buf = Buffer::new("");
+        let mut history = History::default();
+
+        history.apply(&mut buf, edit(0, 0, "a")).unwrap();
+        let saved = history.checkpoint();
+        history.mark_saved(saved);
+        history.apply(&mut buf, edit(1, 1, "b")).unwrap();
+        assert!(!history.is_saved());
+        history.undo(&mut buf).unwrap();
+        assert!(history.is_saved());
+        assert_eq!(buf.to_string(), "a");
+    }
+
+    #[test]
+    fn diverging_after_undo_loses_saved_state() {
+        let mut buf = Buffer::new("");
+        let mut history = History::default();
+
+        history.apply(&mut buf, edit(0, 0, "a")).unwrap();
+        let saved = history.checkpoint();
+        history.mark_saved(saved);
+        history.undo(&mut buf).unwrap();
+        history.apply(&mut buf, edit(0, 0, "b")).unwrap();
+        assert!(!history.is_saved());
+        history.undo(&mut buf).unwrap();
+        assert!(!history.is_saved());
+    }
+
+    #[test]
+    fn edits_during_a_save_keep_the_written_state() {
+        let mut buf = Buffer::new("");
+        let mut history = History::default();
+
+        history.apply(&mut buf, edit(0, 0, "a")).unwrap();
+        let writing = history.checkpoint();
+        history.apply(&mut buf, edit(1, 1, "b")).unwrap();
+        history.mark_saved(writing);
+        assert!(!history.is_saved());
+
+        history.undo(&mut buf).unwrap();
+        assert!(history.is_saved());
+        assert_eq!(buf.to_string(), "a");
+    }
+
+    #[test]
+    fn same_stack_depth_with_different_text_is_not_saved() {
+        let mut buf = Buffer::new("");
+        let mut history = History::default();
+
+        history.apply(&mut buf, edit(0, 0, "a")).unwrap();
+        let writing = history.checkpoint();
+        history.undo(&mut buf).unwrap();
+        history.apply(&mut buf, edit(0, 0, "b")).unwrap();
+        history.mark_saved(writing);
+        assert!(!history.is_saved());
     }
 }

@@ -3,6 +3,7 @@ use ropey::{LineType, Rope};
 use std::fmt::Formatter;
 use std::ops::Range;
 
+#[derive(Clone)]
 pub struct Buffer {
     rope: Rope,
 }
@@ -44,6 +45,23 @@ impl Buffer {
         let line_start = self.rope.line_to_byte_idx(line, LineType::LF_CR);
         let col = offset - line_start;
         Some((line, col))
+    }
+
+    pub fn is_boundary(&self, offset: usize) -> bool {
+        offset <= self.len() && self.rope.is_char_boundary(offset)
+    }
+
+    pub fn line_range_at(&self, offset: usize) -> Range<usize> {
+        let line = self
+            .rope
+            .byte_to_line_idx(offset.min(self.len()), LineType::LF_CR);
+        let start = self.rope.line_to_byte_idx(line, LineType::LF_CR);
+        let end = if line + 1 < self.len_lines() {
+            self.rope.line_to_byte_idx(line + 1, LineType::LF_CR)
+        } else {
+            self.len()
+        };
+        start..end
     }
 
     pub fn apply(&mut self, edit: Edit) -> Result<Edit, EditError> {
@@ -120,6 +138,13 @@ impl Buffer {
 
     pub fn to_utf16(&self, byte_idx: usize) -> usize {
         self.rope.byte_to_utf16_idx(byte_idx.min(self.len()))
+    }
+
+    pub fn write_to(&self, mut out: impl std::io::Write) -> std::io::Result<()> {
+        for chunk in self.rope.chunks() {
+            out.write_all(chunk.as_bytes())?;
+        }
+        Ok(())
     }
 
     pub fn from_utf16(&self, idx: usize) -> usize {
