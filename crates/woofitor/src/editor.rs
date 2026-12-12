@@ -28,6 +28,7 @@ pub struct EditorView {
     scroll: UniformListScrollHandle,
 }
 
+pub const FONT_FAMILY: &str = "FiraCode Nerd Font Mono";
 const LINE_HEIGHT: Pixels = px(20.);
 
 #[derive(Default)]
@@ -40,6 +41,14 @@ struct Caret {
 }
 
 impl EditorView {
+    pub fn buffer(&self) -> &Buffer {
+        &self.buffer
+    }
+
+    pub fn cursor(&self) -> usize {
+        self.cursor
+    }
+
     pub fn new(buffer: Buffer, cx: &mut Context<Self>) -> Self {
         Self {
             buffer,
@@ -295,7 +304,7 @@ impl Render for EditorView {
             .bg(rgb(0x151515))
             .text_sm()
             .text_color(rgb(0xefefef))
-            .font_family("Consolas")
+            .font_family(FONT_FAMILY)
             .child(
                 canvas(
                     |_, _, _| {},
@@ -322,7 +331,7 @@ impl Render for EditorView {
                                 if i == cursor_line {
                                     let run = TextRun {
                                         len: text.len(),
-                                        font: font("Consolas"),
+                                        font: font(FONT_FAMILY),
                                         color: rgb(0xefefef).into(),
                                         background_color: None,
                                         underline: None,
