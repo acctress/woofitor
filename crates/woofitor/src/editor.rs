@@ -1,8 +1,8 @@
 use gpui::{
     Animation, AnimationExt, App, Bounds, Context, ElementInputHandler, EntityInputHandler,
     FocusHandle, Focusable, InteractiveElement, IntoElement, KeyBinding, ParentElement, Pixels,
-    Point, Render, Styled, TextRun, UTF16Selection, Window, actions, canvas, div, ease_out_quint,
-    font, px, rems, rgb, uniform_list,
+    Point, Render, ScrollStrategy, Styled, TextRun, UTF16Selection, UniformListScrollHandle,
+    Window, actions, canvas, div, ease_out_quint, font, px, rems, rgb, uniform_list,
 };
 use std::f32::consts::TAU;
 use std::ops::Range;
@@ -25,6 +25,7 @@ pub struct EditorView {
     history: History,
     goal_col: Option<usize>,
     caret: Caret,
+    scroll: UniformListScrollHandle,
 }
 
 const LINE_HEIGHT: Pixels = px(20.);
@@ -47,6 +48,7 @@ impl EditorView {
             history: History::default(),
             goal_col: None,
             caret: Caret::default(),
+            scroll: UniformListScrollHandle::new(),
         }
     }
 
@@ -59,6 +61,7 @@ impl EditorView {
 
         if self.history.apply(&mut self.buffer, edit).is_ok() {
             self.cursor = range.start + text.len();
+            self.reveal_cursor();
             self.goal_col = None;
             cx.notify();
         }
@@ -66,7 +69,9 @@ impl EditorView {
 
     fn move_to(&mut self, offset: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.cursor = offset;
+        self.reveal_cursor();
         self.goal_col = None;
+        self.history.break_group();
         cx.notify();
         window.notify_text_selection_changed(&self.focus_handle);
     }
@@ -155,6 +160,11 @@ impl EditorView {
             self.move_to(range.end, window, cx);
             window.notify_text_input_changed(&self.focus_handle);
         }
+    }
+
+    fn reveal_cursor(&self) {
+        let (line, _) = self.buffer.line_col(self.cursor).unwrap_or((0, 0));
+        self.scroll.scroll_to_item(line, ScrollStrategy::Nearest);
     }
 
     fn range_from_utf16(&self, r: &Range<usize>) -> Range<usize> {
@@ -343,6 +353,7 @@ impl Render for EditorView {
                             .collect::<Vec<_>>()
                     }),
                 )
+                .track_scroll(&self.scroll)
                 .size_full(),
             )
     }
