@@ -8,13 +8,20 @@ use std::ops::Range;
 pub struct History {
     undo: Vec<Edit>,
     redo: Vec<Edit>,
+    sealed: bool,
 }
 
 impl History {
     pub fn apply(&mut self, buf: &mut Buffer, edit: Edit) -> Result<(), EditError> {
         let inv = buf.apply(edit)?;
-        self.undo.push(inv);
         self.redo.clear();
+
+        let merged = !self.sealed && self.undo.last_mut().is_some_and(|t| merge(t, &inv));
+        if !merged {
+            self.undo.push(inv);
+        }
+
+        self.sealed = false;
         Ok(())
     }
 
@@ -26,6 +33,7 @@ impl History {
         let change = e.start..e.start + e.text.len();
         let inv = buf.apply(e)?;
         self.redo.push(inv);
+        self.sealed = true;
         Ok(Some(change))
     }
 
@@ -37,8 +45,39 @@ impl History {
         let change = e.start..e.start + e.text.len();
         let inv = buf.apply(e)?;
         self.undo.push(inv);
+        self.sealed = true;
         Ok(Some(change))
     }
+
+    pub fn break_group(&mut self) {
+        self.sealed = true;
+    }
+}
+
+fn merge(top: &mut Edit, new: &Edit) -> bool {
+    let rems = |e: &Edit| e.text.is_empty() && e.start < e.end;
+    let ins = |e: &Edit| e.start == e.end && !e.text.is_empty();
+
+    if rems(top) && rems(new) && new.start == top.end {
+        top.end = new.end;
+        return true;
+    }
+
+    if ins(top) && ins(new) {
+        if new.start + new.text.len() == top.start {
+            top.start = new.start;
+            top.end = new.start;
+            top.text.insert_str(0, &new.text);
+            return true;
+        }
+
+        if new.start == top.start {
+            top.text.push_str(&new.text);
+            return true;
+        }
+    }
+
+    false
 }
 
 #[cfg(test)]
