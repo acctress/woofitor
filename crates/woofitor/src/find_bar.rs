@@ -1,21 +1,18 @@
+use gpui::prelude::FluentBuilder;
 use gpui::{
-    Action, Animation, AnimationExt, App, AppContext, Context, Entity, Focusable,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Subscription, WeakEntity, Window, actions, div,
-    ease_out_quint, px,
+    Action, Animation, App, AppContext, Context, Entity, Focusable, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled,
+    Subscription, WeakEntity, Window, actions, div, ease_out_quint,
 };
 use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::Arc;
-use std::time::Duration;
 
 use woofitor_core::search::{Matcher, SearchQuery};
 
 use crate::editor::{EditorView, Enter};
-use crate::settings::Settings;
-use crate::ui::{Tooltip, icon_button, icons};
-
-const FADE: Duration = Duration::from_millis(160);
+use crate::settings::{Settings, Side};
+use crate::ui::{Tooltip, animate, icon_button, icons};
 
 actions!(
     find,
@@ -156,8 +153,9 @@ impl FindBar {
         }
 
         let anim = self.anim;
+        let fade = cx.global::<Settings>().animation.find_bar;
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(FADE).await;
+            cx.background_executor().timer(fade).await;
             this.update(cx, |this, cx| {
                 if this.anim == anim {
                     this.shown = false;
@@ -467,17 +465,18 @@ impl Render for FindBar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = cx.global::<Settings>().clone();
         let theme = &settings.theme;
+        let ui = &settings.ui;
         let input = |editor: &Entity<EditorView>| {
             div()
                 .flex_1()
                 .min_w_0()
-                .h(settings.font.line_height() + px(8.))
-                .px(px(6.))
-                .py(px(4.))
+                .h(settings.font.line_height() + ui.space(2.))
+                .px(ui.space(1.5))
+                .py(ui.space(1.))
                 .bg(theme.editor_bg)
                 .border_1()
                 .border_color(theme.border)
-                .rounded(px(4.))
+                .rounded(ui.radius_small)
                 .overflow_hidden()
                 .child(editor.clone())
         };
@@ -487,7 +486,7 @@ impl Render for FindBar {
                       tip: &'static str,
                       action: &dyn Action| {
             let button = icon_button(id, label, &settings)
-                .text_xs()
+                .text_size(ui.text_small)
                 .tooltip(Tooltip::for_action(tip, action));
             if on {
                 button.bg(theme.hover_bg).text_color(theme.text)
@@ -499,8 +498,8 @@ impl Render for FindBar {
             |id: &'static str, label: &'static str, tip: &'static str, action: &dyn Action| {
                 icon_button(id, label, &settings)
                     .w_auto()
-                    .px(px(6.))
-                    .text_xs()
+                    .px(ui.space(1.5))
+                    .text_size(ui.text_small)
                     .tooltip(Tooltip::for_action(tip, action))
             };
 
@@ -508,12 +507,12 @@ impl Render for FindBar {
             div()
                 .flex()
                 .items_center()
-                .gap(px(4.))
+                .gap(ui.space(1.))
                 .child(input(&self.query))
                 .child(
                     div()
-                        .min_w(px(72.))
-                        .text_xs()
+                        .min_w(ui.find_bar.count_width)
+                        .text_size(ui.text_small)
                         .text_color(theme.text_muted)
                         .child(self.count_label(cx)),
                 )
@@ -555,7 +554,7 @@ impl Render for FindBar {
                 )
                 .child(
                     icon_button("find-prev", icons::ARROW_UP, &settings)
-                        .text_xs()
+                        .text_size(ui.text_small)
                         .tooltip(Tooltip::for_action("Previous Match", &FindPrevious))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.run(Queued::Step(false), window, cx)
@@ -563,7 +562,7 @@ impl Render for FindBar {
                 )
                 .child(
                     icon_button("find-next", icons::ARROW_DOWN, &settings)
-                        .text_xs()
+                        .text_size(ui.text_small)
                         .tooltip(Tooltip::for_action("Next Match", &FindNext))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.run(Queued::Step(true), window, cx)
@@ -571,7 +570,7 @@ impl Render for FindBar {
                 )
                 .child(
                     icon_button("find-close", icons::CLOSE, &settings)
-                        .text_xs()
+                        .text_size(ui.text_small)
                         .tooltip(Tooltip::for_action("Close", &CloseFind))
                         .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
                 );
@@ -580,7 +579,7 @@ impl Render for FindBar {
             div()
                 .flex()
                 .items_center()
-                .gap(px(4.))
+                .gap(ui.space(1.))
                 .child(input(&self.replacement))
                 .child(
                     text_button("replace-one", "Replace", "Replace", &ReplaceNext).on_click(
@@ -595,7 +594,8 @@ impl Render for FindBar {
         });
 
         let open = self.open;
-        div()
+        let (rest, lift) = (ui.space(2.), ui.space(3.));
+        let bar = div()
             .key_context("FindBar")
             .on_action(cx.listener(Self::on_enter))
             .on_action(cx.listener(Self::on_find))
@@ -618,28 +618,32 @@ impl Render for FindBar {
             .on_action(cx.listener(|this, _: &CloseFind, window, cx| this.close(window, cx)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .absolute()
-            .right_4()
-            .w(px(480.))
-            .p(px(6.))
+            .map(|bar| match settings.layout.find_bar {
+                Side::Left => bar.left(ui.space(4.)),
+                Side::Right => bar.right(ui.space(4.)),
+            })
+            .w(ui.find_bar.width)
+            .p(ui.space(1.5))
             .flex()
             .flex_col()
-            .gap(px(4.))
+            .gap(ui.space(1.))
             .bg(theme.panel_bg)
             .border_1()
             .border_color(theme.border)
-            .rounded(px(6.))
+            .rounded(ui.radius)
             .shadow_md()
             .cursor_default()
             .text_color(theme.text)
             .child(find_row)
-            .children(replace_row)
-            .with_animation(
-                ("find-bar", self.anim),
-                Animation::new(FADE).with_easing(ease_out_quint()),
-                move |bar, t| {
-                    let shown = if open { t } else { 1. - t };
-                    bar.opacity(shown).top(px(8.) - px(12.) * (1. - shown))
-                },
-            )
+            .children(replace_row);
+        animate(
+            bar,
+            ("find-bar", self.anim),
+            Animation::new(settings.animation.find_bar).with_easing(ease_out_quint()),
+            move |bar, t| {
+                let shown = if open { t } else { 1. - t };
+                bar.opacity(shown).top(rest - lift * (1. - shown))
+            },
+        )
     }
 }

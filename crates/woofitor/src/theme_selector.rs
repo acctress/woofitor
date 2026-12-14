@@ -1,5 +1,6 @@
 use gpui::{App, AppContext, BorrowAppContext, Context, SharedString, Window, actions};
 
+use crate::config;
 use crate::picker::{Picker, PickerDelegate, PickerItem};
 use crate::settings::{
     ConfigChange, ConfigWrite, Settings, ThemeEntry, available_themes, config_dir,
@@ -32,6 +33,7 @@ impl PickerDelegate for ThemeSelector {
 
     fn cancel(&mut self, _window: &mut Window, cx: &mut App) {
         apply(&self.original, cx);
+        config::reload_settings(cx);
     }
 }
 
@@ -50,7 +52,8 @@ pub fn toggle(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
     }
 
     let dir = config_dir();
-    let load = cx.background_spawn(async move { available_themes(dir.as_deref()) });
+    let colors = cx.global::<Settings>().colors.clone();
+    let load = cx.background_spawn(async move { available_themes(dir.as_deref(), &colors) });
     cx.spawn_in(window, async move |this, cx| {
         let themes = load.await;
         this.update_in(cx, |workspace, window, cx| {

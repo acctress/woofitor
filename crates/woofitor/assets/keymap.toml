@@ -4,6 +4,8 @@ context = "Workspace"
 [binding.keys]
 "ctrl-n" = "workspace::NewFile"
 "ctrl-o" = "workspace::Open"
+"ctrl-k ctrl-o" = "workspace::OpenFolder"
+"ctrl-p" = "quick_open::Toggle"
 "ctrl-w" = "workspace::CloseTab"
 "ctrl-tab" = "workspace::NextTab"
 "ctrl-shift-tab" = "workspace::PrevTab"

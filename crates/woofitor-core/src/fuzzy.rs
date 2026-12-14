@@ -13,6 +13,7 @@ const BOUNDARY_START: i32 = 12;
 const BOUNDARY_WORD: i32 = 10;
 const BOUNDARY_CAMEL: i32 = 8;
 const BOUNDARY_DIGIT: i32 = 4;
+const FILENAME: i32 = 6;
 
 #[derive(Clone, Copy)]
 struct Cell {
@@ -22,6 +23,14 @@ struct Cell {
 }
 
 pub fn fuzzy_match(query: &str, candidate: &str) -> Option<FuzzyMatch> {
+    fuzzy_match_with(query, candidate, |_| 0)
+}
+
+fn fuzzy_match_with(
+    query: &str,
+    candidate: &str,
+    extra: impl Fn(usize) -> i32,
+) -> Option<FuzzyMatch> {
     let query: Vec<char> = query.chars().filter(|c| !c.is_whitespace()).collect();
     if query.is_empty() {
         return Some(FuzzyMatch {
@@ -36,7 +45,9 @@ pub fn fuzzy_match(query: &str, candidate: &str) -> Option<FuzzyMatch> {
     }
 
     let bonus: Vec<i32> = (0..chars.len())
-        .map(|j| boundary_bonus(j.checked_sub(1).map(|p| chars[p].1), chars[j].1))
+        .map(|j| {
+            boundary_bonus(j.checked_sub(1).map(|p| chars[p].1), chars[j].1) + extra(chars[j].0)
+        })
         .collect();
 
     let width = chars.len();
@@ -104,11 +115,29 @@ pub fn rank<'a>(
     query: &str,
     candidates: impl IntoIterator<Item = &'a str>,
 ) -> Vec<(usize, FuzzyMatch)> {
+    rank_by(query, candidates, fuzzy_match)
+}
+
+pub fn rank_paths<'a>(
+    query: &str,
+    paths: impl IntoIterator<Item = &'a str>,
+) -> Vec<(usize, FuzzyMatch)> {
+    rank_by(query, paths, |query, path| {
+        let basename = path.rfind('/').map_or(0, |i| i + 1);
+        fuzzy_match_with(query, path, |i| if i >= basename { FILENAME } else { 0 })
+    })
+}
+
+fn rank_by<'a>(
+    query: &str,
+    candidates: impl IntoIterator<Item = &'a str>,
+    matcher: impl Fn(&str, &str) -> Option<FuzzyMatch>,
+) -> Vec<(usize, FuzzyMatch)> {
     let mut ranked: Vec<(usize, usize, FuzzyMatch)> = candidates
         .into_iter()
         .enumerate()
         .filter_map(|(index, candidate)| {
-            fuzzy_match(query, candidate).map(|m| (index, candidate.len(), m))
+            matcher(query, candidate).map(|m| (index, candidate.len(), m))
         })
         .collect();
     if !query.trim().is_empty() {
@@ -244,6 +273,39 @@ mod tests {
         assert_eq!(
             positions("move up", "Move Line Up"),
             positions("moveup", "Move Line Up")
+        );
+    }
+    fn path_order(query: &str, paths: &[&str]) -> Vec<usize> {
+        rank_paths(query, paths.iter().copied())
+            .into_iter()
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    #[test]
+    fn rank_paths_prefers_matches_in_the_file_name() {
+        assert_eq!(
+            path_order("main", &["src/main_window/view.rs", "src/main.rs"]),
+            vec![1, 0]
+        );
+        assert_eq!(
+            path_order("mod", &["src/model/lib.rs", "src/editor/mod.rs"]),
+            vec![1, 0]
+        );
+    }
+
+    #[test]
+    fn rank_paths_matches_across_directories() {
+        let found = rank_paths("edmod", ["src/editor/mod.rs"]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].1.positions, vec![4, 5, 11, 12, 13]);
+    }
+
+    #[test]
+    fn rank_paths_with_empty_query_keeps_input_order() {
+        assert_eq!(
+            path_order("", &["b/c.rs", "a.rs", "z/y/x.rs"]),
+            vec![0, 1, 2]
         );
     }
 }

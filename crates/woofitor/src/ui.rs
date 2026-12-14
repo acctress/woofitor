@@ -1,9 +1,8 @@
 use gpui::{
-    Action, Animation, AnimationExt, AnyView, App, AppContext, Context, Div, ElementId,
+    Action, Animation, AnimationExt, AnyElement, AnyView, App, AppContext, Context, Div, ElementId,
     InteractiveElement, IntoElement, KeyBinding, KeyContext, ParentElement, Render, SharedString,
-    Stateful, Styled, Window, div, ease_out_quint, px,
+    Stateful, Styled, Window, div, ease_out_quint,
 };
-use std::time::Duration;
 
 use crate::settings::Settings;
 
@@ -26,13 +25,28 @@ pub fn icon_button(
         .flex()
         .items_center()
         .justify_center()
-        .size(px(24.))
-        .rounded(px(6.))
-        .text_lg()
+        .size(settings.ui.icon_button_size)
+        .rounded(settings.ui.radius)
+        .text_size(settings.ui.text_large)
         .font_family(settings.font.family.clone())
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(hover_text))
         .child(icon)
+}
+
+pub fn animate<E: IntoElement + 'static>(
+    element: E,
+    id: impl Into<ElementId>,
+    animation: Animation,
+    animator: impl Fn(E, f32) -> E + 'static,
+) -> AnyElement {
+    if animation.duration.is_zero() {
+        animator(element, 1.).into_any_element()
+    } else {
+        element
+            .with_animation(id, animation, animator)
+            .into_any_element()
+    }
 }
 
 pub struct Tooltip {
@@ -116,18 +130,19 @@ impl Render for Tooltip {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = cx.global::<Settings>();
         let theme = &settings.theme;
-        div()
+        let ui = &settings.ui;
+        let tooltip = div()
             .flex()
             .items_center()
-            .gap(px(8.))
-            .px(px(8.))
-            .py(px(4.))
+            .gap(ui.space(2.))
+            .px(ui.space(2.))
+            .py(ui.space(1.))
             .bg(theme.panel_bg)
             .border_1()
             .border_color(theme.border)
-            .rounded(px(4.))
+            .rounded(ui.radius_small)
             .shadow_md()
-            .text_xs()
+            .text_size(ui.text_small)
             .font_family(settings.font.family.clone())
             .text_color(theme.text)
             .child(self.label.clone())
@@ -135,11 +150,12 @@ impl Render for Tooltip {
                 self.shortcut
                     .clone()
                     .map(|keys| div().text_color(theme.text_muted).child(keys)),
-            )
-            .with_animation(
-                "tooltip",
-                Animation::new(Duration::from_millis(120)).with_easing(ease_out_quint()),
-                |tooltip, t| tooltip.opacity(t),
-            )
+            );
+        animate(
+            tooltip,
+            "tooltip",
+            Animation::new(settings.animation.tooltip).with_easing(ease_out_quint()),
+            |tooltip, t| tooltip.opacity(t),
+        )
     }
 }

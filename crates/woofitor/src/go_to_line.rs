@@ -1,7 +1,7 @@
 use gpui::{
     App, AppContext, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Subscription,
-    WeakEntity, Window, actions, div, px,
+    WeakEntity, Window, actions, div,
 };
 
 use crate::editor::{EditorView, ViewState};
@@ -146,28 +146,29 @@ impl Render for GoToLine {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = cx.global::<Settings>().clone();
         let theme = &settings.theme;
+        let ui = &settings.ui;
         div()
             .key_context("GoToLine")
             .on_action(cx.listener(Self::confirm))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.dismiss(window, cx)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .w(px(420.))
+            .w(ui.go_to_line.width)
             .flex()
             .flex_col()
             .bg(theme.panel_bg)
             .border_1()
             .border_color(theme.border)
-            .rounded(px(6.))
+            .rounded(ui.radius)
             .shadow_lg()
             .overflow_hidden()
             .cursor_default()
-            .text_sm()
+            .text_size(ui.text_normal)
             .text_color(theme.text)
             .child(
                 div()
-                    .h(settings.font.line_height() + px(12.))
-                    .px(px(10.))
-                    .py(px(6.))
+                    .h(settings.font.line_height() + ui.space(3.))
+                    .px(ui.space(2.5))
+                    .py(ui.space(1.5))
                     .border_b_1()
                     .border_color(theme.border)
                     .bg(theme.editor_bg)
@@ -175,9 +176,9 @@ impl Render for GoToLine {
             )
             .child(
                 div()
-                    .px(px(10.))
-                    .py(px(6.))
-                    .text_xs()
+                    .px(ui.space(2.5))
+                    .py(ui.space(1.5))
+                    .text_size(ui.text_small)
                     .text_color(theme.text_muted)
                     .child(self.hint(cx)),
             )

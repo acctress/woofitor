@@ -1,5 +1,5 @@
 use gpui::{
-    Animation, AnimationExt, BoxShadow, Context, Div, IntoElement, ParentElement, Pixels, Rgba,
+    Animation, AnyElement, BoxShadow, Context, Div, IntoElement, ParentElement, Pixels, Rgba,
     Styled, Window, actions, div, ease_out_quint, point, px, white,
 };
 use std::collections::VecDeque;
@@ -8,10 +8,10 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use super::EditorView;
+use crate::settings::Settings;
+use crate::ui::animate;
 
 actions!(lightsaber, [Toggle]);
-
-const TRAIL_FADE: Duration = Duration::from_millis(300);
 
 #[derive(Default)]
 pub(super) struct Caret {
@@ -55,11 +55,11 @@ impl Caret {
         self.moves += 1;
     }
 
-    pub fn prune_trail(&mut self, now: Instant) {
+    pub fn prune_trail(&mut self, now: Instant, fade: Duration) {
         while self
             .trail
             .front()
-            .is_some_and(|s| now.saturating_duration_since(s.at) >= TRAIL_FADE)
+            .is_some_and(|s| now.saturating_duration_since(s.at) >= fade)
         {
             self.trail.pop_front();
         }
@@ -82,27 +82,28 @@ impl EditorView {
     }
 }
 
-pub(super) fn caret_slide() -> Animation {
-    Animation::new(Duration::from_millis(90)).with_easing(ease_out_quint())
+pub(super) fn caret_slide(duration: Duration) -> Animation {
+    Animation::new(duration).with_easing(ease_out_quint())
 }
 
-pub(super) fn cursor_bar(caret: &Caret, line_height: Pixels, color: Rgba) -> impl IntoElement {
+pub(super) fn cursor_bar(caret: &Caret, settings: &Settings, color: Rgba) -> AnyElement {
     slide(
         caret,
-        line_height,
-        div().w(px(2.)).h_full(),
-        div().size_full().bg(color).with_animation(
+        settings,
+        div().w(settings.editor.cursor_width).h_full(),
+        animate(
+            div().size_full().bg(color),
             ("cursor-blink", caret.moves),
-            Animation::new(Duration::from_millis(1060)).repeat(),
+            Animation::new(settings.animation.cursor_blink).repeat(),
             |bar, t| bar.opacity(((t * TAU).cos() * 1.5 + 0.5).clamp(0., 1.)),
         ),
     )
 }
 
-pub(super) fn saber_blade(caret: &Caret, line_height: Pixels, glow: Rgba) -> impl IntoElement {
+pub(super) fn saber_blade(caret: &Caret, settings: &Settings, glow: Rgba) -> AnyElement {
     slide(
         caret,
-        line_height,
+        settings,
         div().w(px(3.)).h_full().ml(px(-0.5)),
         div().size_full().rounded_full().bg(white()).shadow(vec![
             glow_shadow(glow, 1., 4., 1.),
@@ -111,28 +112,19 @@ pub(super) fn saber_blade(caret: &Caret, line_height: Pixels, glow: Rgba) -> imp
     )
 }
 
-fn slide(
-    caret: &Caret,
-    line_height: Pixels,
-    frame: Div,
-    body: impl IntoElement,
-) -> impl IntoElement {
+fn slide(caret: &Caret, settings: &Settings, frame: Div, body: impl IntoElement) -> AnyElement {
     let (from_x, to_x) = (caret.from_x, caret.x);
-    let from_dy = line_height * (caret.from_line as f32 - caret.line as f32);
+    let from_dy = settings.font.line_height() * (caret.from_line as f32 - caret.line as f32);
 
-    frame
-        .absolute()
-        .top_0()
-        .left(to_x)
-        .child(body)
-        .with_animation(
-            ("cursor-move", caret.moves),
-            caret_slide(),
-            move |bar, t| {
-                bar.left(from_x + (to_x - from_x) * t)
-                    .top(from_dy * (1. - t))
-            },
-        )
+    animate(
+        frame.absolute().top_0().left(to_x).child(body),
+        ("cursor-move", caret.moves),
+        caret_slide(settings.animation.cursor_slide),
+        move |bar, t| {
+            bar.left(from_x + (to_x - from_x) * t)
+                .top(from_dy * (1. - t))
+        },
+    )
 }
 
 fn glow_shadow(glow: Rgba, alpha: f32, blur: f32, spread: f32) -> BoxShadow {
@@ -155,13 +147,19 @@ pub(super) fn saber_trail(
     now: Instant,
     line_height: Pixels,
     glow: Rgba,
+    lifetime: Duration,
 ) -> Vec<Div> {
     caret
         .trail
         .iter()
         .flat_map(|segment| {
-            let age = now.saturating_duration_since(segment.at).as_secs_f32();
-            let fade = 1. - ease_out_quint()((age / TRAIL_FADE.as_secs_f32()).min(1.));
+            let age = now.saturating_duration_since(segment.at);
+            let progress = if age >= lifetime {
+                1.
+            } else {
+                age.as_secs_f32() / lifetime.as_secs_f32()
+            };
+            let fade = 1. - ease_out_quint()(progress);
             swept_bands(segment, visible).map(move |(line, left, right)| {
                 let dy = line_height * (line as f32 - caret.line as f32);
                 div()
@@ -238,13 +236,17 @@ mod tests {
 
     #[test]
     fn prune_drops_only_faded_segments() {
+        let fade = Duration::from_millis(300);
         let start = Instant::now();
         let mut caret = Caret::default();
         caret.move_to(1, px(0.), saber(start));
-        caret.move_to(2, px(0.), saber(start + TRAIL_FADE / 2));
-        caret.prune_trail(start + TRAIL_FADE);
+        caret.move_to(2, px(0.), saber(start + fade / 2));
+        caret.prune_trail(start + fade, fade);
         assert_eq!(caret.trail.len(), 1);
-        caret.prune_trail(start + TRAIL_FADE * 2);
+        caret.prune_trail(start + fade * 2, fade);
+        assert!(!caret.has_trail());
+        caret.move_to(3, px(0.), saber(start));
+        caret.prune_trail(start, Duration::ZERO);
         assert!(!caret.has_trail());
     }
 

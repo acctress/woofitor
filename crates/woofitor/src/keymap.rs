@@ -1,11 +1,11 @@
 use gpui::{Action, App, KeyBinding, KeyBindingContextPredicate, NoAction};
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::rc::Rc;
 
-use crate::settings::config_dir;
-
 const DEFAULT_KEYMAP: &str = include_str!("../assets/keymap.toml");
+pub const KEYMAP_FILE: &str = "keymap.toml";
 const UNBIND: &str = "none";
 
 #[derive(Deserialize)]
@@ -20,30 +20,43 @@ struct Block {
     keys: BTreeMap<String, String>,
 }
 
-pub fn load(cx: &mut App) {
-    let mut bindings = parse(DEFAULT_KEYMAP, "built-in keymap", cx);
-
-    if let Some(path) = config_dir()
-        .map(|dir| dir.join("keymap.toml"))
-        .filter(|p| p.exists())
-    {
-        match std::fs::read_to_string(&path) {
-            Ok(source) => bindings.extend(parse(&source, &path.display().to_string(), cx)),
-            Err(err) => eprintln!("woofitor: can't read {}: {err}", path.display()),
-        }
-    }
-
-    cx.bind_keys(bindings);
+pub struct UserKeymap {
+    origin: String,
+    source: String,
 }
 
-fn parse(source: &str, origin: &str, cx: &App) -> Vec<KeyBinding> {
-    let file: KeymapFile = match toml::from_str(source) {
-        Ok(file) => file,
-        Err(err) => {
-            eprintln!("woofitor: ignoring {origin}: {err}");
-            return Vec::new();
-        }
+pub fn read(dir: Option<&Path>) -> Result<Option<UserKeymap>, String> {
+    let Some(path) = dir.map(|d| d.join(KEYMAP_FILE)) else {
+        return Ok(None);
     };
+    match std::fs::read_to_string(&path) {
+        Ok(source) => Ok(Some(UserKeymap {
+            origin: path.display().to_string(),
+            source,
+        })),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(format!("{}: {err}", path.display())),
+    }
+}
+
+pub fn apply(user: Option<&UserKeymap>, cx: &mut App) -> Result<Vec<String>, String> {
+    let mut skipped = Vec::new();
+    let mut bindings = parse(DEFAULT_KEYMAP, "built-in keymap", &mut skipped, cx)?;
+    if let Some(user) = user {
+        bindings.extend(parse(&user.source, &user.origin, &mut skipped, cx)?);
+    }
+    cx.clear_key_bindings();
+    cx.bind_keys(bindings);
+    Ok(skipped)
+}
+
+fn parse(
+    source: &str,
+    origin: &str,
+    skipped: &mut Vec<String>,
+    cx: &App,
+) -> Result<Vec<KeyBinding>, String> {
+    let file: KeymapFile = toml::from_str(source).map_err(|err| format!("{origin}: {err}"))?;
 
     let mut bindings = Vec::new();
     for block in file.binding {
@@ -55,10 +68,10 @@ fn parse(source: &str, origin: &str, cx: &App) -> Vec<KeyBinding> {
             None => None,
             Some(Ok(predicate)) => Some(Rc::new(predicate)),
             Some(Err(err)) => {
-                eprintln!(
-                    "woofitor: {origin}: skipping block with context {:?}: {err}",
+                skipped.push(format!(
+                    "{origin}: skipping block with context {:?}: {err}",
                     block.context.unwrap_or_default()
-                );
+                ));
                 continue;
             }
         };
@@ -76,13 +89,13 @@ fn parse(source: &str, origin: &str, cx: &App) -> Vec<KeyBinding> {
             });
             match binding {
                 Ok(binding) => bindings.push(binding),
-                Err(err) => {
-                    eprintln!("woofitor: {origin}: skipping {keys:?} = {action_name:?}: {err}")
-                }
+                Err(err) => skipped.push(format!(
+                    "{origin}: skipping {keys:?} = {action_name:?}: {err}"
+                )),
             }
         }
     }
-    bindings
+    Ok(bindings)
 }
 
 #[cfg(test)]

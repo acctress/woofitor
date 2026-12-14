@@ -1,11 +1,11 @@
 use gpui::{
-    Animation, AnimationExt, IntoElement, ParentElement, Pixels, Rgba, Styled, div, ease_out_quint,
-    px,
+    Animation, AnyElement, IntoElement, ParentElement, Pixels, Styled, div, ease_out_quint,
 };
 use std::ops::Range;
-use std::time::Duration;
 
 use super::caret::{Caret, caret_slide};
+use crate::settings::Settings;
+use crate::ui::animate;
 
 #[derive(Debug, PartialEq)]
 pub(super) struct LineSpan {
@@ -59,56 +59,51 @@ pub(super) fn selection_rect(
     span: &LineSpan,
     edge: Option<SelectionEdge>,
     fade_anim: usize,
-    color: Rgba,
-) -> impl IntoElement {
+    settings: &Settings,
+) -> AnyElement {
+    let radius = settings.editor.selection_radius;
     let rect = div()
         .absolute()
         .top_0()
         .h_full()
         .left(left)
         .w(right - left)
-        .bg(color);
+        .bg(settings.theme.selection);
     let rect = if span.first {
-        rect.rounded_t(px(4.))
+        rect.rounded_t(radius)
     } else {
         rect
     };
     let rect = if span.past_end {
         rect
     } else {
-        rect.rounded_b(px(4.))
+        rect.rounded_b(radius)
     };
 
     let rect = match edge {
         None => rect.into_any_element(),
-        Some(edge) => rect
-            .with_animation(
-                ("selection-edge", edge.moves),
-                caret_slide(),
-                move |el, t| {
-                    let x = edge.from_x + (edge.to_x - edge.from_x) * t;
-                    let non_negative = |w: Pixels| if w < Pixels::ZERO { Pixels::ZERO } else { w };
-                    if edge.at_right {
-                        el.w(non_negative(x - left))
-                    } else {
-                        el.left(x).w(non_negative(right - x))
-                    }
-                },
-            )
-            .into_any_element(),
+        Some(edge) => animate(
+            rect,
+            ("selection-edge", edge.moves),
+            caret_slide(settings.animation.cursor_slide),
+            move |el, t| {
+                let x = edge.from_x + (edge.to_x - edge.from_x) * t;
+                let non_negative = |w: Pixels| if w < Pixels::ZERO { Pixels::ZERO } else { w };
+                if edge.at_right {
+                    el.w(non_negative(x - left))
+                } else {
+                    el.left(x).w(non_negative(right - x))
+                }
+            },
+        ),
     };
 
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .child(rect)
-        .with_animation(
-            ("selection-fade", fade_anim),
-            Animation::new(Duration::from_millis(120)).with_easing(ease_out_quint()),
-            |el, t| el.opacity(t),
-        )
+    animate(
+        div().absolute().top_0().left_0().size_full().child(rect),
+        ("selection-fade", fade_anim),
+        Animation::new(settings.animation.selection_fade).with_easing(ease_out_quint()),
+        |el, t| el.opacity(t),
+    )
 }
 
 #[cfg(test)]

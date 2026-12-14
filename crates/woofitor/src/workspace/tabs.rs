@@ -9,8 +9,12 @@ use woofitor_core::{Document, DocumentError};
 
 use super::Workspace;
 use crate::editor::EditorView;
+use crate::project::Project;
 
-actions!(workspace, [NewFile, Open, CloseTab, NextTab, PrevTab]);
+actions!(
+    workspace,
+    [NewFile, Open, OpenFolder, CloseTab, NextTab, PrevTab]
+);
 
 pub(super) struct Tab {
     pub editor: Entity<EditorView>,
@@ -41,6 +45,38 @@ impl Workspace {
                     }
                 }
                 Err((path, err)) => eprintln!("woofitor: can't open {}: {err}", path.display()),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn open_folder(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let root = std::path::absolute(&root).unwrap_or(root);
+        if self
+            .project
+            .as_ref()
+            .is_some_and(|project| project.read(cx).root() == root)
+        {
+            return;
+        }
+        let project = cx.new(|cx| Project::new(root, cx));
+        window.set_window_title(&format!("woofitor - {}", project.read(cx).name()));
+        self.project = Some(project);
+        cx.notify();
+    }
+
+    pub fn open_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let probe = path.clone();
+        let is_dir = cx.background_spawn(async move { probe.is_dir() });
+        cx.spawn_in(window, async move |this, cx| {
+            let is_dir = is_dir.await;
+            this.update_in(cx, |this, window, cx| {
+                if is_dir {
+                    this.open_folder(path, window, cx);
+                } else {
+                    this.open(path, window, cx);
+                }
             })
             .ok();
         })
@@ -169,6 +205,31 @@ impl Workspace {
                 }
             })
             .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn open_folder_action(
+        &mut self,
+        _: &OpenFolder,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let Some(root) = paths.into_iter().next() else {
+                return;
+            };
+            this.update_in(cx, |this, window, cx| this.open_folder(root, window, cx))
+                .ok();
         })
         .detach();
     }

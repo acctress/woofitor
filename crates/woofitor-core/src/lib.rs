@@ -1,6 +1,7 @@
 pub mod buffer;
 pub mod document;
 pub mod edit;
+pub mod files;
 pub mod fuzzy;
 pub mod history;
 mod lines;

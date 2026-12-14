@@ -37,7 +37,8 @@ impl EditorView {
                 });
                 let row = self.render_row(i, cursor, &sel, &spans, settings, window);
                 let numbered = self.gutter_width > px(0.);
-                let highlighted = i == cursor_line && !self.single_line;
+                let highlighted =
+                    i == cursor_line && !self.single_line && settings.editor.highlight_current_line;
                 div()
                     .flex()
                     .w_full()
@@ -66,8 +67,8 @@ impl EditorView {
         }
         let widest = self.buffer().len_lines().to_string();
         shape(&widest, &settings.font, settings.theme.text, window).width
-            + GUTTER_PADDING
-            + GUTTER_GAP
+            + settings.editor.gutter_padding
+            + settings.editor.gutter_gap
     }
 
     fn render_row(
@@ -127,7 +128,7 @@ impl EditorView {
                     .h_full()
                     .left(left)
                     .w(shaped.x_for_index(end) - left)
-                    .rounded(px(3.))
+                    .rounded(settings.editor.match_radius)
                     .bg(if active {
                         theme.find_match_active
                     } else {
@@ -137,7 +138,12 @@ impl EditorView {
         }
         if let Some(span) = span {
             let left = shaped.x_for_index(span.start);
-            let right = shaped.x_for_index(span.end) + if span.past_end { px(6.) } else { px(0.) };
+            let right = shaped.x_for_index(span.end)
+                + if span.past_end {
+                    settings.editor.selection_newline_width
+                } else {
+                    px(0.)
+                };
             let edge = is_cursor_row
                 .then(|| SelectionEdge::at_caret(&self.caret, self.cursor >= self.anchor));
             row = row.child(selection_rect(
@@ -146,11 +152,12 @@ impl EditorView {
                 &span,
                 edge,
                 self.selection_anim,
-                theme.selection,
+                settings,
             ));
         }
 
         let line_height = settings.font.line_height();
+        let trail = settings.animation.saber_trail;
         let glow = theme.cursor_glow.unwrap_or(theme.cursor);
         match cursor {
             None => row.child(line_text(text, colors)),
@@ -164,18 +171,16 @@ impl EditorView {
                     saber.now,
                     line_height,
                     glow,
+                    trail,
                 ))
                 .child(line_text(text, colors))
-                .child(saber_blade(&self.caret, line_height, glow)),
+                .child(saber_blade(&self.caret, settings, glow)),
             Some(CursorRow { saber: None, .. }) => row
                 .child(line_text(text, colors))
-                .child(cursor_bar(&self.caret, line_height, theme.cursor)),
+                .child(cursor_bar(&self.caret, settings, theme.cursor)),
         }
     }
 }
-
-const GUTTER_PADDING: Pixels = px(8.);
-const GUTTER_GAP: Pixels = px(20.);
 
 fn gutter(line: usize, current: bool, width: Pixels, settings: &Settings) -> Div {
     let theme = &settings.theme;
@@ -183,7 +188,7 @@ fn gutter(line: usize, current: bool, width: Pixels, settings: &Settings) -> Div
         .flex_none()
         .w(width)
         .h(settings.font.line_height())
-        .pl(GUTTER_PADDING)
+        .pl(settings.editor.gutter_padding)
         .text_color(if current {
             theme.text
         } else {
@@ -227,5 +232,5 @@ pub(super) fn shape(
 
     window
         .text_system()
-        .shape_line(text.to_string().into(), font_settings.size(), &[run], None)
+        .shape_line(text.to_string().into(), font_settings.size, &[run], None)
 }

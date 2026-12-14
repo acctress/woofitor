@@ -1,10 +1,11 @@
+use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
-    div, px,
+    div,
 };
 
 use super::Workspace;
-use crate::settings::Settings;
+use crate::settings::{Edge, Settings};
 use crate::ui::Tooltip;
 
 impl Workspace {
@@ -32,7 +33,7 @@ impl Workspace {
                 .h_full()
                 .flex()
                 .items_center()
-                .px(px(8.))
+                .px(settings.ui.space(2.))
                 .border_r_1()
                 .border_color(theme.border)
                 .child(label)
@@ -49,15 +50,18 @@ impl Workspace {
 
         div()
             .id("tab-bar")
-            .h(settings.font.line_height() + px(6.))
+            .h(settings.font.line_height() + settings.ui.tab_bar.padding)
             .flex_none()
             .w_full()
             .flex()
             .overflow_x_scroll()
             .bg(theme.panel_bg)
-            .border_b_1()
+            .map(|bar| match settings.layout.tab_bar {
+                Edge::Bottom => bar.border_t_1(),
+                Edge::Top | Edge::Hidden => bar.border_b_1(),
+            })
             .border_color(theme.border)
-            .text_sm()
+            .text_size(settings.ui.text_normal)
             .font_family(settings.font.family.clone())
             .children(tabs)
     }

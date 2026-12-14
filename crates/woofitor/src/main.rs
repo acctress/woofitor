@@ -1,4 +1,5 @@
 mod command_palette;
+mod config;
 mod context_menu;
 mod editor;
 mod find_bar;
@@ -7,6 +8,8 @@ mod jobs;
 mod keymap;
 mod languages;
 mod picker;
+mod project;
+mod quick_open;
 mod settings;
 mod status_bar;
 mod theme;
@@ -15,7 +18,7 @@ mod ui;
 mod workspace;
 
 use gpui::{
-    App, AppContext, Bounds, Focusable, QuitMode, TaskExt, WindowBounds, WindowOptions, px, size,
+    App, AppContext, Bounds, Focusable, QuitMode, TaskExt, WindowBounds, WindowOptions, size,
 };
 
 use gpui_platform::application;
@@ -26,12 +29,12 @@ fn main() {
     application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx: &mut App| {
-            let bounds = Bounds::centered(None, size(px(500.0), px(500.0)), cx);
-
-            cx.set_global(settings::Settings::load());
-            keymap::load(cx);
             let jobs = cx.new(jobs::Jobs::new);
             cx.set_global(jobs::GlobalJobs(jobs));
+            config::init(cx);
+
+            let window = cx.global::<settings::Settings>().window.clone();
+            let bounds = Bounds::centered(None, size(window.width, window.height), cx);
             let languages = cx.new(languages::Languages::new);
             cx.set_global(languages::GlobalLanguages(languages));
 
@@ -43,7 +46,7 @@ fn main() {
                 |window, cx| {
                     let view = cx.new(Workspace::new);
                     view.update(cx, |workspace, cx| match std::env::args_os().nth(1) {
-                        Some(path) => workspace.open(path.into(), window, cx),
+                        Some(path) => workspace.open_path(path.into(), window, cx),
                         None => workspace.new_file(window, cx),
                     });
 

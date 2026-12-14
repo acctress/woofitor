@@ -2,7 +2,10 @@ use gpui::{Rgba, rgb, rgba};
 use serde::{Deserialize, Deserializer, de::Error};
 use std::collections::BTreeMap;
 
+use crate::settings::merge;
+
 #[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Theme {
     #[serde(deserialize_with = "hex")]
     pub text: Rgba,
@@ -80,65 +83,79 @@ struct Base16Palette {
     base0e: Rgba,
 }
 
-impl From<&Base16Palette> for Theme {
-    fn from(p: &Base16Palette) -> Self {
-        let tint = |color: Rgba, alpha: f32| Rgba { a: alpha, ..color };
-        Theme {
-            text: p.base05,
-            text_muted: p.base04,
-            editor_bg: p.base00,
-            cursor_line_bg: p.base01,
-            cursor: p.base05,
-            cursor_glow: Some(p.base0d),
-            selection: p.base02,
-            panel_bg: p.base01,
-            border: p.base02,
-            hover_bg: p.base02,
-            find_match: tint(p.base0a, 0.25),
-            find_match_active: tint(p.base0a, 0.6),
-            syntax: [
-                ("comment", p.base03),
-                ("variable", p.base08),
-                ("property", p.base08),
-                ("constant", p.base09),
-                ("number", p.base09),
-                ("boolean", p.base09),
-                ("type", p.base0a),
-                ("attribute", p.base0a),
-                ("string", p.base0b),
-                ("escape", p.base0c),
-                ("function", p.base0d),
-                ("constructor", p.base0d),
-                ("keyword", p.base0e),
-                ("label", p.base0e),
-                ("operator", p.base05),
-                ("punctuation", p.base05),
-                ("delimiter", p.base05),
-                ("parameter", p.base08),
-                ("field", p.base08),
-                ("tag", p.base08),
-                ("tag.attribute", p.base09),
-                ("float", p.base09),
-                ("character", p.base0b),
-                ("module", p.base0a),
-                ("namespace", p.base0a),
-                ("method", p.base0d),
-                ("conditional", p.base0e),
-                ("repeat", p.base0e),
-                ("include", p.base0e),
-                ("exception", p.base0e),
-                ("storageclass", p.base0e),
-                ("preproc", p.base0e),
-                ("text.title", p.base0d),
-                ("text.literal", p.base0b),
-                ("text.uri", p.base0c),
-                ("text.reference", p.base08),
-            ]
-            .into_iter()
-            .map(|(name, color)| (name.to_string(), color))
-            .collect(),
-        }
-    }
+fn base16_table(p: &Base16Palette) -> toml::Table {
+    let tint = |color: Rgba, alpha: f32| Rgba { a: alpha, ..color };
+    let hex_table = |pairs: &[(&str, Rgba)]| -> toml::Table {
+        pairs
+            .iter()
+            .map(|(name, color)| (name.to_string(), toml::Value::String(to_hex(*color))))
+            .collect()
+    };
+    let mut table = hex_table(&[
+        ("text", p.base05),
+        ("text_muted", p.base04),
+        ("editor_bg", p.base00),
+        ("cursor_line_bg", p.base01),
+        ("cursor", p.base05),
+        ("cursor_glow", p.base0d),
+        ("selection", p.base02),
+        ("panel_bg", p.base01),
+        ("border", p.base02),
+        ("hover_bg", p.base02),
+        ("find_match", tint(p.base0a, 0.25)),
+        ("find_match_active", tint(p.base0a, 0.6)),
+    ]);
+    let syntax = hex_table(&[
+        ("comment", p.base03),
+        ("variable", p.base08),
+        ("property", p.base08),
+        ("constant", p.base09),
+        ("number", p.base09),
+        ("boolean", p.base09),
+        ("type", p.base0a),
+        ("attribute", p.base0a),
+        ("string", p.base0b),
+        ("escape", p.base0c),
+        ("function", p.base0d),
+        ("constructor", p.base0d),
+        ("keyword", p.base0e),
+        ("label", p.base0e),
+        ("operator", p.base05),
+        ("punctuation", p.base05),
+        ("delimiter", p.base05),
+        ("parameter", p.base08),
+        ("field", p.base08),
+        ("tag", p.base08),
+        ("tag.attribute", p.base09),
+        ("float", p.base09),
+        ("character", p.base0b),
+        ("module", p.base0a),
+        ("namespace", p.base0a),
+        ("method", p.base0d),
+        ("conditional", p.base0e),
+        ("repeat", p.base0e),
+        ("include", p.base0e),
+        ("exception", p.base0e),
+        ("storageclass", p.base0e),
+        ("preproc", p.base0e),
+        ("text.title", p.base0d),
+        ("text.literal", p.base0b),
+        ("text.uri", p.base0c),
+        ("text.reference", p.base08),
+    ]);
+    table.insert("syntax".into(), toml::Value::Table(syntax));
+    table
+}
+
+fn to_hex(color: Rgba) -> String {
+    let byte = |channel: f32| (channel.clamp(0., 1.) * 255.).round() as u8;
+    format!(
+        "#{:02x}{:02x}{:02x}{:02x}",
+        byte(color.r),
+        byte(color.g),
+        byte(color.b),
+        byte(color.a)
+    )
 }
 
 pub struct ParsedTheme {
@@ -146,25 +163,21 @@ pub struct ParsedTheme {
     pub variant: Option<String>,
 }
 
-pub fn parse_theme(source: &str) -> Result<ParsedTheme, String> {
+pub fn parse_theme(source: &str, overrides: &toml::Table) -> Result<ParsedTheme, String> {
     let table: toml::Table = toml::from_str(source).map_err(|e| e.to_string())?;
-    if table.contains_key("palette") {
+    let (mut table, variant) = if table.contains_key("palette") {
         let scheme: Base16 = table
             .try_into()
             .map_err(|e: toml::de::Error| e.to_string())?;
-        Ok(ParsedTheme {
-            theme: Theme::from(&scheme.palette),
-            variant: scheme.variant,
-        })
+        (base16_table(&scheme.palette), scheme.variant)
     } else {
-        let theme: Theme = table
-            .try_into()
-            .map_err(|e: toml::de::Error| e.to_string())?;
-        Ok(ParsedTheme {
-            theme,
-            variant: None,
-        })
-    }
+        (table, None)
+    };
+    merge(&mut table, overrides.clone());
+    let theme: Theme = table
+        .try_into()
+        .map_err(|e: toml::de::Error| e.to_string())?;
+    Ok(ParsedTheme { theme, variant })
 }
 
 fn hex<'de, D: Deserializer<'de>>(d: D) -> Result<Rgba, D::Error> {
@@ -211,11 +224,11 @@ mod tests {
     #[test]
     fn parses_base16_schemes() {
         let source = include_str!("../assets/themes/base16/ocean.toml");
-        let parsed = parse_theme(source).unwrap();
+        let parsed = parse_theme(source, &toml::Table::new()).unwrap();
         assert_eq!(parsed.variant.as_deref(), Some("dark"));
         assert_eq!(parsed.theme.editor_bg, rgb(0x2b303b));
         assert_eq!(parsed.theme.text, rgb(0xc0c5ce));
-        assert_eq!(parsed.theme.find_match.a, 0.25);
+        assert_eq!(parsed.theme.find_match.a, 0x40 as f32 / 255.);
         assert_eq!(parsed.theme.cursor_glow, Some(rgb(0x8fa1b3)));
         assert_eq!(
             parsed.theme.syntax_color("function.method"),
@@ -228,17 +241,47 @@ mod tests {
     #[test]
     fn parses_syntax_table() {
         let source = include_str!("../assets/themes/woofitor-dark.toml");
-        let theme = parse_theme(source).unwrap().theme;
+        let theme = parse_theme(source, &toml::Table::new()).unwrap().theme;
         assert!(theme.syntax_color("keyword").is_some());
         assert!(theme.syntax_color("comment.documentation").is_some());
     }
 
     #[test]
     fn reports_missing_base16_colours() {
-        let err = parse_theme("[palette]\nbase00 = \"#000000\"")
+        let err = parse_theme("[palette]\nbase00 = \"#000000\"", &toml::Table::new())
             .err()
             .unwrap();
         assert!(err.contains("base01"), "{err}");
+    }
+
+    #[test]
+    fn overrides_apply_to_both_theme_formats() {
+        let overrides: toml::Table =
+            toml::from_str("cursor = \"#ff0000\"\n[syntax]\nkeyword = \"#00ff00\"").unwrap();
+        for source in [
+            include_str!("../assets/themes/woofitor-dark.toml"),
+            include_str!("../assets/themes/base16/ocean.toml"),
+        ] {
+            let theme = parse_theme(source, &overrides).unwrap().theme;
+            assert_eq!(theme.cursor, rgb(0xff0000));
+            assert_eq!(theme.syntax_color("keyword"), Some(rgb(0x00ff00)));
+            assert!(theme.syntax_color("string").is_some());
+        }
+    }
+
+    #[test]
+    fn rejects_unknown_override() {
+        let overrides: toml::Table = toml::from_str("cursr = \"#ff0000\"").unwrap();
+        let source = include_str!("../assets/themes/woofitor-dark.toml");
+        let err = parse_theme(source, &overrides).err().unwrap();
+        assert!(err.contains("cursr"), "{err}");
+    }
+
+    #[test]
+    fn hex_round_trips() {
+        for value in [0x2b303bff_u32, 0x264f78aa, 0x00000000, 0xffffffff] {
+            assert_eq!(parse_hex(&to_hex(rgba(value))), Ok(rgba(value)));
+        }
     }
 
     #[test]

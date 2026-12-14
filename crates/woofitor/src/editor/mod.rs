@@ -286,7 +286,7 @@ impl Render for EditorView {
             .cursor_text()
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .bg(settings.theme.editor_bg)
-            .text_size(settings.font.size())
+            .text_size(settings.font.size)
             .text_color(settings.theme.text)
             .font_family(settings.font.family);
 
@@ -309,11 +309,12 @@ impl Render for EditorView {
                     cx.processor(|this, range: Range<usize>, window, cx| {
                         let settings = cx.global::<Settings>().clone();
                         let now = cx.background_executor().now();
+                        let trail = settings.animation.saber_trail;
                         let saber = this.lightsaber.then(|| Saber {
                             now,
-                            trail: !cx.reduce_motion(),
+                            trail: !cx.reduce_motion() && !trail.is_zero(),
                         });
-                        this.caret.prune_trail(now);
+                        this.caret.prune_trail(now, trail);
                         let rows = this.render_rows(range, &settings, saber, window);
                         if this.caret.has_trail() {
                             cx.on_next_frame(window, |_, _, cx| cx.notify());

@@ -2,7 +2,7 @@ use gpui::{
     App, AppContext, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
     FontWeight, HighlightStyle, InteractiveElement, IntoElement, MouseButton, ParentElement,
     Pixels, Render, ScrollStrategy, SharedString, StatefulInteractiveElement, Styled, StyledText,
-    Subscription, UniformListScrollHandle, Window, actions, div, px, uniform_list,
+    Subscription, UniformListScrollHandle, Window, actions, div, uniform_list,
 };
 use std::ops::Range;
 use std::sync::Arc;
@@ -13,9 +13,7 @@ use crate::editor::EditorView;
 use crate::settings::Settings;
 use crate::workspace::ModalView;
 
-const MAX_ROWS: usize = 12;
-const MAX_WIDTH: Pixels = px(560.);
-const WINDOW_FRACTION: f32 = 0.6;
+type OnShown<D> = Box<dyn FnOnce(&mut D)>;
 
 actions!(picker, [SelectNext, SelectPrevious, Confirm, Cancel]);
 
@@ -26,6 +24,14 @@ pub struct PickerItem {
 }
 
 pub trait PickerDelegate: 'static {
+    fn rank(query: &str, items: &[PickerItem]) -> Vec<(usize, FuzzyMatch)> {
+        rank(query, items.iter().map(|item| item.label.as_ref()))
+    }
+
+    fn empty_text(&self, _cx: &App) -> SharedString {
+        "No matches".into()
+    }
+
     fn confirm(&mut self, index: usize, window: &mut Window, cx: &mut App);
 
     fn preview(&mut self, _index: usize, _window: &mut Window, _cx: &mut App) {}
@@ -37,6 +43,8 @@ pub struct Picker<D: PickerDelegate> {
     delegate: D,
     query: Entity<EditorView>,
     items: Arc<[PickerItem]>,
+    shown: Arc<[PickerItem]>,
+    on_shown: Option<OnShown<D>>,
     matches: Vec<(usize, FuzzyMatch)>,
     selected: usize,
     scroll: UniformListScrollHandle,
@@ -74,10 +82,13 @@ impl<D: PickerDelegate> Picker<D> {
 
         let scroll = UniformListScrollHandle::new();
         scroll.scroll_to_item(selected, ScrollStrategy::Center);
+        let items: Arc<[PickerItem]> = items.into();
         Self {
             delegate,
             query,
-            items: items.into(),
+            shown: items.clone(),
+            items,
+            on_shown: None,
             matches,
             selected,
             scroll,
@@ -90,20 +101,46 @@ impl<D: PickerDelegate> Picker<D> {
         }
     }
 
+    pub fn set_items(
+        &mut self,
+        items: Vec<PickerItem>,
+        on_shown: impl FnOnce(&mut D) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.items = items.into();
+        self.on_shown = Some(Box::new(on_shown));
+        let keep = self
+            .matches
+            .get(self.selected)
+            .map(|&(index, _)| self.shown[index].label.clone());
+        let text = self.query.read(cx).text();
+        self.run_search(text, keep, window, cx);
+    }
+
     fn search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.query.read(cx).text();
         if text == self.searched {
             return;
         }
+        self.run_search(text, None, window, cx);
+    }
+
+    fn run_search(
+        &mut self,
+        text: String,
+        keep: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.searched = text.clone();
         self.search_id += 1;
         self.searching = true;
 
         let id = self.search_id;
         let items = self.items.clone();
-        let ranking = cx.background_spawn(async move {
-            rank(&text, items.iter().map(|item| item.label.as_ref()))
-        });
+        let ranked = items.clone();
+        let ranking = cx.background_spawn(async move { D::rank(&text, &ranked) });
         cx.spawn_in(window, async move |this, cx| {
             let matches = ranking.await;
             this.update_in(cx, |this, window, cx| {
@@ -111,8 +148,19 @@ impl<D: PickerDelegate> Picker<D> {
                     return;
                 }
                 this.searching = false;
+                this.shown = items;
                 this.matches = matches;
-                this.select(0, window, cx);
+                if let Some(on_shown) = this.on_shown.take() {
+                    on_shown(&mut this.delegate);
+                }
+                let row = keep
+                    .and_then(|label| {
+                        this.matches
+                            .iter()
+                            .position(|&(index, _)| this.shown[index].label == label)
+                    })
+                    .unwrap_or(0);
+                this.select(row, window, cx);
                 if std::mem::take(&mut this.confirm_queued) {
                     this.confirm(window, cx);
                 }
@@ -176,7 +224,7 @@ impl<D: PickerDelegate> Picker<D> {
         range
             .filter_map(|row| {
                 let (index, found) = self.matches.get(row)?;
-                let item = &self.items[*index];
+                let item = &self.shown[*index];
                 let highlights = found.positions.iter().map(|&start| {
                     let len = item.label[start..].chars().next().map_or(0, char::len_utf8);
                     (start..start + len, highlight)
@@ -186,12 +234,12 @@ impl<D: PickerDelegate> Picker<D> {
                 let row_el = div()
                     .id(row)
                     .h(row_height(&settings))
-                    .px(px(8.))
+                    .px(settings.ui.space(2.))
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(16.))
-                    .rounded(px(4.))
+                    .gap(settings.ui.space(4.))
+                    .rounded(settings.ui.radius_small)
                     .cursor_pointer()
                     .hover(|s| s.bg(theme.hover_bg))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -202,7 +250,7 @@ impl<D: PickerDelegate> Picker<D> {
                     .children(item.detail.clone().map(|detail| {
                         div()
                             .flex_none()
-                            .text_xs()
+                            .text_size(settings.ui.text_small)
                             .text_color(theme.text_muted)
                             .child(detail)
                     }));
@@ -233,25 +281,27 @@ impl<D: PickerDelegate> Focusable for Picker<D> {
     }
 }
 
-fn row_height(settings: &Settings) -> gpui::Pixels {
-    settings.font.line_height() + px(8.)
+fn row_height(settings: &Settings) -> Pixels {
+    settings.font.line_height() + settings.ui.space(2.)
 }
 
 impl<D: PickerDelegate> Render for Picker<D> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = cx.global::<Settings>().clone();
         let theme = &settings.theme;
-        let rows = self.matches.len().min(MAX_ROWS);
-        let width = (window.viewport_size().width * WINDOW_FRACTION).min(MAX_WIDTH);
+        let ui = &settings.ui;
+        let rows = self.matches.len().min(ui.picker.max_rows);
+        let width =
+            (window.viewport_size().width * ui.picker.window_fraction).min(ui.picker.max_width);
 
         let list = if self.matches.is_empty() {
             div()
                 .h(row_height(&settings))
-                .px(px(8.))
+                .px(ui.space(2.))
                 .flex()
                 .items_center()
                 .text_color(theme.text_muted)
-                .child("No matches")
+                .child(self.delegate.empty_text(cx))
                 .into_any_element()
         } else {
             uniform_list(
@@ -279,22 +329,22 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .bg(theme.panel_bg)
             .border_1()
             .border_color(theme.border)
-            .rounded(px(6.))
+            .rounded(ui.radius)
             .shadow_lg()
             .overflow_hidden()
             .cursor_default()
-            .text_sm()
+            .text_size(ui.text_normal)
             .text_color(theme.text)
             .child(
                 div()
-                    .h(settings.font.line_height() + px(12.))
-                    .px(px(10.))
-                    .py(px(6.))
+                    .h(settings.font.line_height() + ui.space(3.))
+                    .px(ui.space(2.5))
+                    .py(ui.space(1.5))
                     .border_b_1()
                     .border_color(theme.border)
                     .bg(theme.editor_bg)
                     .child(self.query.clone()),
             )
-            .child(div().p(px(4.)).child(list))
+            .child(div().p(ui.space(1.)).child(list))
     }
 }

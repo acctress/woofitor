@@ -3,12 +3,102 @@
 #   window: %APPDATA%\woofitor\config.toml
 #   macos:   ~/Library/Application Support/woofitor/config.toml
 #   linux:   ~/.config/woofitor/config.toml
+#
+# every key is optional in your copy: anything you leave out keeps the value below.
+# edits are applied live while woofitor runs (except [window], read at startup).
+# sizes are in pixels, durations in milliseconds; a duration of 0 turns that animation off.
 theme = "woofitor-dark"
-
-[editor]
-line_numbers = true
 
 [font]
 family = "JetBrainsMono NFM"
 size = 14.0
-line_height = 20.0
+
+[editor]
+line_numbers = true
+highlight_current_line = true
+gutter_padding = 8.0
+gutter_gap = 20.0
+cursor_width = 2.0
+selection_radius = 4.0
+selection_newline_width = 6.0
+match_radius = 3.0
+
+[window]
+width = 500.0
+height = 500.0
+
+[layout]
+# left | right
+panels = "left"
+# top | bottom | hidden
+tab_bar = "top"
+status_bar = "bottom"
+# left | right
+find_bar = "right"
+
+# any of: jobs, file_name, line_ending, position (each at most once)
+[layout.status_items]
+left = ["jobs"]
+right = ["file_name", "line_ending", "position"]
+
+[ui]
+# spacing is the base unit every padding and gap is a multiple of
+spacing = 4.0
+radius = 6.0
+radius_small = 4.0
+text_small = 12.0
+text_normal = 14.0
+text_large = 18.0
+icon_button_size = 24.0
+icon_button_size_small = 16.0
+
+[ui.tab_bar]
+padding = 6.0
+
+[ui.status_bar]
+height = 32.0
+
+[ui.panel]
+width = 240.0
+
+[ui.picker]
+max_width = 560.0
+max_rows = 12
+window_fraction = 0.6
+
+[ui.find_bar]
+width = 480.0
+count_width = 72.0
+
+[ui.go_to_line]
+width = 420.0
+
+[ui.modal]
+top_offset = 64.0
+
+[ui.jobs_menu]
+width = 280.0
+max_height = 320.0
+progress_height = 3.0
+
+[ui.empty_state]
+visible = true
+icon = "🐶"
+icon_size = 64.0
+
+[animation]
+modal_ms = 160
+find_bar_ms = 160
+panel_ms = 180
+tooltip_ms = 120
+selection_fade_ms = 120
+cursor_slide_ms = 90
+cursor_blink_ms = 1060
+saber_trail_ms = 300
+progress_ms = 1200
+
+# override any colour of the active theme, e.g.
+#   cursor = "#ff0000"
+#   [colors.syntax]
+#   keyword = "#c678dd"
+[colors]

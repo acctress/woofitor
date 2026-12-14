@@ -19,6 +19,9 @@ tree-sitter = { version = "0.27.2", features = ["wasm"] }
 ureq = "3.6.0"
 sha2 = "0.11.3"
 futures = "0.3.34"
+ignore = "0.4.35"
+tempfile = "3.27.0"
+notify = { version = "9.0.0", features = ["futures"] }
 
 [profile.release]
 strip = true

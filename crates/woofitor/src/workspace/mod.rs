@@ -1,19 +1,19 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Action, Animation, AnimationExt, AnyView, App, AppContext, BorrowAppContext, Context,
-    DismissEvent, Div, Entity, EntityId, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    KeyContext, ManagedView, MouseButton, ParentElement, Render, Styled, Subscription, Window,
-    actions, div, ease_out_quint, px,
+    Action, Animation, AnyView, App, AppContext, BorrowAppContext, Context, DismissEvent, Div,
+    Entity, EntityId, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyContext,
+    ManagedView, MouseButton, ParentElement, Pixels, Render, Styled, Subscription, Window, actions,
+    div, ease_out_quint, px,
 };
 use std::any::TypeId;
 use std::rc::Rc;
 use std::time::Duration;
 
 use crate::editor::ToggleLineNumbers;
-use crate::settings::{ConfigChange, ConfigWrite, Settings};
+use crate::project::Project;
+use crate::settings::{ConfigChange, ConfigWrite, Edge, Settings, Side};
 use crate::status_bar::StatusBar;
-use crate::theme::Theme;
-use crate::ui::shortcut_in_context;
+use crate::ui::{animate, shortcut_in_context};
 
 mod tab_bar;
 mod tabs;
@@ -21,9 +21,6 @@ mod tabs;
 use tabs::Tab;
 
 actions!(workspace, [ToggleExplorer, ToggleGit]);
-
-const PANEL_WIDTH: f32 = 240.;
-const MODAL_FADE: Duration = Duration::from_millis(160);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Panel {
@@ -66,6 +63,7 @@ pub struct Workspace {
     column_anim: usize,
     anims: usize,
     modal: Option<Modal>,
+    project: Option<Entity<Project>>,
 }
 
 impl Workspace {
@@ -80,6 +78,7 @@ impl Workspace {
             column_anim: 0,
             anims: 0,
             modal: None,
+            project: None,
         }
     }
 
@@ -160,8 +159,9 @@ impl Workspace {
         }
 
         let anim = modal.anim;
+        let fade = cx.global::<Settings>().animation.modal;
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(MODAL_FADE).await;
+            cx.background_executor().timer(fade).await;
             this.update(cx, |this, cx| {
                 if this
                     .modal
@@ -204,7 +204,7 @@ impl Workspace {
             });
         }
 
-        self.column_from = if was_open { PANEL_WIDTH } else { 0. };
+        self.column_from = if was_open { 1. } else { 0. };
         self.column_anim = self.anims;
         cx.notify();
     }
@@ -223,11 +223,13 @@ impl Render for Workspace {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = cx.global::<Settings>().clone();
         let theme = settings.theme.clone();
+        let panel_motion = settings.animation.panel;
         let slots = self.slots.iter().enumerate().map(|(i, slot)| {
             let (from, to) = (slot.from, slot.to);
-            panel_view(slot.panel, &theme).with_animation(
+            animate(
+                panel_view(slot.panel, &settings),
                 ("panel", slot.anim),
-                animation(),
+                motion(panel_motion),
                 move |el, t| {
                     let grow = from + (to - from) * t;
                     let el = el.flex_grow(grow);
@@ -240,45 +242,59 @@ impl Render for Workspace {
             )
         });
 
-        let (from, to) = (
-            self.column_from,
-            if self.column_open() { PANEL_WIDTH } else { 0. },
-        );
+        let layout = &settings.layout;
+        let (from, to) = (self.column_from, if self.column_open() { 1. } else { 0. });
+        let panel_width = settings.ui.panel.width;
+        let panel_side = layout.panels;
 
-        let column = div()
-            .h_full()
-            .flex_none()
-            .overflow_hidden()
-            .flex()
-            .flex_col()
-            .border_color(theme.border)
-            .bg(theme.panel_bg)
-            .children(slots)
-            .with_animation(
-                ("panel-column", self.column_anim),
-                animation(),
-                move |el, t| {
-                    let width = from + (to - from) * t;
-                    let el = el.w(px(width));
-                    if width >= 1. { el.border_r_1() } else { el }
-                },
-            );
+        let column = animate(
+            div()
+                .h_full()
+                .flex_none()
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .border_color(theme.border)
+                .bg(theme.panel_bg)
+                .children(slots),
+            ("panel-column", self.column_anim),
+            motion(panel_motion),
+            move |el, t| {
+                let width = panel_width * (from + (to - from) * t);
+                let el = el.w(width);
+                match panel_side {
+                    _ if width < px(1.) => el,
+                    Side::Left => el.border_r_1(),
+                    Side::Right => el.border_l_1(),
+                }
+            },
+        );
 
         let editor = match self.tabs.get(self.active) {
             Some(tab) => div().flex_1().min_h_0().child(tab.editor.clone()),
-            None => empty_state(&settings, cx),
+            None => empty_state(&settings, self.project.is_some(), cx),
         };
 
-        let editor_area = div()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .flex_col()
-            .when(!self.tabs.is_empty(), |area| {
-                area.child(self.render_tab_bar(&settings, cx))
-            })
-            .child(editor);
+        let tab_bar = (!self.tabs.is_empty() && layout.tab_bar != Edge::Hidden)
+            .then(|| self.render_tab_bar(&settings, cx));
+        let editor_area = div().flex_1().min_w_0().h_full().flex().flex_col();
+        let editor_area = match layout.tab_bar {
+            Edge::Bottom => editor_area.child(editor).children(tab_bar),
+            Edge::Top | Edge::Hidden => editor_area.children(tab_bar).child(editor),
+        };
+
+        let main = div().flex_1().min_h_0().flex();
+        let main = match layout.panels {
+            Side::Left => main.child(column).child(editor_area),
+            Side::Right => main.child(editor_area).child(column),
+        };
+
+        let status_bar = self.status_bar.clone();
+        let (above, below) = match layout.status_bar {
+            Edge::Top => (Some(status_bar), None),
+            Edge::Bottom => (None, Some(status_bar)),
+            Edge::Hidden => (None, None),
+        };
 
         div()
             .track_focus(&self.focus_handle)
@@ -288,6 +304,7 @@ impl Render for Workspace {
             .flex_col()
             .on_action(cx.listener(Self::new_file_action))
             .on_action(cx.listener(Self::open_action))
+            .on_action(cx.listener(Self::open_folder_action))
             .on_action(cx.listener(Self::close_tab_action))
             .on_action(cx.listener(Self::toggle_line_numbers))
             .on_action(cx.listener(Self::next_tab))
@@ -308,6 +325,13 @@ impl Render for Workspace {
                     crate::theme_selector::toggle(this, window, cx)
                 }),
             )
+            .when_some(self.project.clone(), |root, project| {
+                root.on_action(cx.listener(
+                    move |this, _: &crate::quick_open::Toggle, window, cx| {
+                        crate::quick_open::toggle(this, project.clone(), window, cx)
+                    },
+                ))
+            })
             .when_some(
                 self.tabs.get(self.active).map(|tab| tab.editor.clone()),
                 |root, editor| {
@@ -318,15 +342,9 @@ impl Render for Workspace {
                     ))
                 },
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .child(column)
-                    .child(editor_area),
-            )
-            .child(self.status_bar.clone())
+            .children(above)
+            .child(main)
+            .children(below)
             .children(self.render_modal(cx))
     }
 }
@@ -356,6 +374,9 @@ impl Workspace {
     fn render_modal(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let modal = self.modal.as_ref()?;
         let open = modal.open;
+        let settings = cx.global::<Settings>();
+        let lift = settings.ui.space(3.);
+        let fade = settings.animation.modal;
         let overlay = div()
             .absolute()
             .top_0()
@@ -364,7 +385,7 @@ impl Workspace {
             .flex()
             .justify_center()
             .items_start()
-            .pt(px(64.));
+            .pt(settings.ui.modal.top_offset);
         let overlay = if open {
             overlay.occlude().on_mouse_down(
                 MouseButton::Left,
@@ -374,25 +395,29 @@ impl Workspace {
             overlay
         };
 
-        Some(
-            overlay.child(div().child(modal.view.clone()).with_animation(
-                ("modal", modal.anim),
-                Animation::new(MODAL_FADE).with_easing(ease_out_quint()),
-                move |el, t| {
-                    let shown = if open { t } else { 1. - t };
-                    el.opacity(shown).mt(px(-12.) * (1. - shown))
-                },
-            )),
-        )
+        Some(overlay.child(animate(
+            div().child(modal.view.clone()),
+            ("modal", modal.anim),
+            motion(fade),
+            move |el, t| {
+                let shown = if open { t } else { 1. - t };
+                el.opacity(shown).mt(-lift * (1. - shown))
+            },
+        )))
     }
 }
 
-fn animation() -> Animation {
-    Animation::new(Duration::from_millis(180)).with_easing(ease_out_quint())
+fn motion(duration: Duration) -> Animation {
+    Animation::new(duration).with_easing(ease_out_quint())
 }
 
-fn empty_state(settings: &Settings, cx: &App) -> Div {
+fn empty_state(settings: &Settings, has_project: bool, cx: &App) -> Div {
     let theme = &settings.theme;
+    let ui = &settings.ui;
+    let area = div().flex_1().bg(theme.editor_bg);
+    if !ui.empty_state.visible {
+        return area;
+    }
     let mut workspace = KeyContext::default();
     workspace.add("Workspace");
     let contexts = [workspace];
@@ -401,56 +426,60 @@ fn empty_state(settings: &Settings, cx: &App) -> Div {
             div()
                 .flex()
                 .justify_between()
-                .gap(px(32.))
+                .gap(ui.space(8.))
                 .child(div().text_color(theme.text_muted).child(label))
                 .child(div().text_color(theme.text).child(keys))
         })
     };
 
     let hints = [
+        has_project
+            .then(|| hint("Go to File", &crate::quick_open::Toggle))
+            .flatten(),
         hint("New File", &tabs::NewFile),
         hint("Open File", &tabs::Open),
+        hint("Open Folder", &tabs::OpenFolder),
         hint("Command Palette", &crate::command_palette::Toggle),
     ];
 
-    div()
-        .flex_1()
-        .bg(theme.editor_bg)
-        .flex()
+    area.flex()
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(24.))
+        .gap(ui.space(6.))
         .font_family(settings.font.family.clone())
-        .text_size(settings.font.size())
-        .child(div().text_size(px(64.)).child("🐶"))
+        .text_size(settings.font.size)
+        .child(
+            div()
+                .text_size(ui.empty_state.icon_size)
+                .child(ui.empty_state.icon.clone()),
+        )
         .child(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(6.))
+                .gap(ui.space(1.5))
                 .children(hints.into_iter().flatten()),
         )
 }
 
-fn panel_view(panel: Panel, theme: &Theme) -> Div {
-    let content = match panel {
-        Panel::Explorer => div()
-            .p(px(8.))
-            .text_lg()
-            .text_color(theme.text)
-            .child("explorer"),
-        Panel::Git => div()
-            .p(px(8.))
-            .text_lg()
-            .text_color(theme.text)
-            .child("git"),
+fn panel_view(panel: Panel, settings: &Settings) -> Div {
+    let theme = &settings.theme;
+    let ui = &settings.ui;
+    let title = match panel {
+        Panel::Explorer => "explorer",
+        Panel::Git => "git",
     };
+    let content = div()
+        .p(ui.space(2.))
+        .text_size(ui.text_large)
+        .text_color(theme.text)
+        .child(title);
 
     div()
-        .flex_basis(px(0.))
+        .flex_basis(Pixels::ZERO)
         .min_h_0()
         .overflow_hidden()
         .border_color(theme.border)
-        .child(content.w(px(PANEL_WIDTH)).h_full())
+        .child(content.w(ui.panel.width).h_full())
 }
