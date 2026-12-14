@@ -1,8 +1,9 @@
 mod command_palette;
-pub mod context_menu;
+mod context_menu;
 mod editor;
 mod find_bar;
 mod go_to_line;
+mod jobs;
 mod keymap;
 mod picker;
 mod settings;
@@ -11,6 +12,7 @@ mod theme;
 mod theme_selector;
 mod ui;
 mod workspace;
+mod languages;
 
 use gpui::{
     App, AppContext, Bounds, Focusable, QuitMode, TaskExt, WindowBounds, WindowOptions, px, size,
@@ -28,6 +30,10 @@ fn main() {
 
             cx.set_global(settings::Settings::load());
             keymap::load(cx);
+            let jobs = cx.new(jobs::Jobs::new);
+            cx.set_global(jobs::GlobalJobs(jobs));
+            let languages = cx.new(languages::Languages::new);
+            cx.set_global(languages::GlobalLanguages(languages));
 
             cx.open_window(
                 WindowOptions {

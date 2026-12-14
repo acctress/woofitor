@@ -6,3 +6,7 @@ edition.workspace = true
 [dependencies]
 ropey.workspace = true
 regex.workspace = true
+tree-sitter.workspace = true
+
+[dev-dependencies]
+tree-sitter-rust = "0.24"

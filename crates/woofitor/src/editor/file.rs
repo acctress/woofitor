@@ -47,6 +47,7 @@ impl EditorView {
             Ok(saved) => this
                 .update(cx, |this, cx| {
                     this.document.finish_save(saved);
+                    this.detect_language(cx);
                     cx.notify();
                 })
                 .is_ok(),

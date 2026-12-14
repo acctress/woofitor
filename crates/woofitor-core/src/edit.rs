@@ -1,6 +1,6 @@
 use std::fmt::Formatter;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Edit {
     pub start: usize,
     pub end: usize,

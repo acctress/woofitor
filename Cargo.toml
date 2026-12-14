@@ -10,11 +10,15 @@ edition = "2024"
 woofitor_core = { path = "crates/woofitor-core" }
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit"] }
-ropey = { version = "=2.0.0-beta.1", features = ["metric_utf16"] }
+ropey = { version = "=2.0.0-beta.1", features = ["metric_utf16", "metric_lines_lf"] }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
-toml_edit = "0.22"
+toml_edit = "0.25.21+spec-1.1.0"
 regex = "1"
+tree-sitter = { version = "0.27.2", features = ["wasm"] }
+ureq = "3.6.0"
+sha2 = "0.11.3"
+futures = "0.3.34"
 
 [profile.release]
 strip = true

@@ -41,6 +41,7 @@ actions!(
         MoveLineUp,
         MoveLineDown,
         ToggleLineNumbers,
+        ToggleLineEnding,
     ]
 );
 
@@ -61,6 +62,7 @@ pub(super) fn register(root: Div, full: bool, cx: &mut Context<EditorView>) -> D
         .on_action(cx.listener(EditorView::find_previous))
         .on_action(cx.listener(EditorView::close_find))
         .on_action(cx.listener(EditorView::toggle_lightsaber))
+        .on_action(cx.listener(EditorView::toggle_line_ending))
 }
 
 fn register_common(root: Div, cx: &mut Context<EditorView>) -> Div {
@@ -263,6 +265,7 @@ impl EditorView {
 
     fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
         if let Ok(Some(range)) = self.document.undo() {
+            self.reparse(cx);
             self.move_to(range.end, false, window, cx);
             window.notify_text_input_changed(&self.focus_handle);
         }
@@ -270,8 +273,39 @@ impl EditorView {
 
     fn redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
         if let Ok(Some(range)) = self.document.redo() {
+            self.reparse(cx);
             self.move_to(range.end, false, window, cx);
             window.notify_text_input_changed(&self.focus_handle);
         }
+    }
+
+    fn toggle_line_ending(
+        &mut self,
+        _: &ToggleLineEnding,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ending = self.document.line_ending().toggled();
+        let text = self.buffer().to_string();
+        let converted = ending.normalize(&text);
+        let position = |offset: usize| {
+            let line = self.buffer().line_col(offset).map_or(0, |(line, _)| line);
+            (line, self.buffer().char_col(offset))
+        };
+        let (cursor, anchor) = (position(self.cursor), position(self.anchor));
+
+        if converted != text {
+            self.replace_as_one_step(0..text.len(), &converted, cx);
+        }
+        self.document.set_line_ending(ending);
+        self.anchor = self.buffer().offset_at(anchor.0, anchor.1);
+        self.move_to(
+            self.buffer().offset_at(cursor.0, cursor.1),
+            true,
+            window,
+            cx,
+        );
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
     }
 }

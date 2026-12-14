@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::history::History;
+use crate::syntax::{ParseJob, Parsed, Syntax};
 use crate::{Buffer, Edit, EditError};
 
 const BOM: &[u8] = b"\xEF\xBB\xBF";
@@ -43,6 +44,25 @@ impl LineEnding {
 
     pub fn platform() -> Self {
         if cfg!(windows) { Self::CRLF } else { Self::LF }
+    }
+
+    pub fn toggled(self) -> Self {
+        match self {
+            Self::LF => Self::CRLF,
+            Self::CRLF => Self::LF,
+        }
+    }
+
+    fn of_first_line(buffer: &Buffer) -> Option<Self> {
+        if buffer.len_lines() < 2 {
+            return None;
+        }
+        let end = buffer.line_range_at(0).end;
+        if buffer.text(end - 1..end) != "\n" {
+            return None;
+        }
+        let crlf = end >= 2 && buffer.is_boundary(end - 2) && buffer.text(end - 2..end - 1) == "\r";
+        Some(if crlf { Self::CRLF } else { Self::LF })
     }
 }
 
@@ -123,6 +143,8 @@ pub struct Document {
     path: Option<PathBuf>,
     line_ending: LineEnding,
     bom: bool,
+    edits: u64,
+    syntax: Option<Syntax>,
 }
 
 impl Default for Document {
@@ -139,6 +161,8 @@ impl Document {
             path: None,
             line_ending: LineEnding::platform(),
             bom: false,
+            edits: 0,
+            syntax: None,
         }
     }
 
@@ -165,6 +189,8 @@ impl Document {
             path: Some(path.to_path_buf()),
             line_ending: LineEnding::detect(text),
             bom,
+            edits: 0,
+            syntax: None,
         })
     }
 
@@ -182,15 +208,62 @@ impl Document {
     }
 
     pub fn apply(&mut self, edit: Edit) -> Result<(), EditError> {
-        self.history.apply(&mut self.buffer, edit)
+        let inverse = self.history.apply(&mut self.buffer, edit)?;
+        self.changed(&inverse);
+        Ok(())
     }
 
     pub fn undo(&mut self) -> Result<Option<Range<usize>>, EditError> {
-        self.history.undo(&mut self.buffer)
+        let Some(inverse) = self.history.undo(&mut self.buffer)? else {
+            return Ok(None);
+        };
+        self.changed(&inverse);
+        self.sync_line_ending();
+        Ok(Some(inverse.start..inverse.end))
     }
 
     pub fn redo(&mut self) -> Result<Option<Range<usize>>, EditError> {
-        self.history.redo(&mut self.buffer)
+        let Some(inverse) = self.history.redo(&mut self.buffer)? else {
+            return Ok(None);
+        };
+        self.changed(&inverse);
+        self.sync_line_ending();
+        Ok(Some(inverse.start..inverse.end))
+    }
+
+    fn changed(&mut self, inverse: &Edit) {
+        self.edits += 1;
+        if let Some(syntax) = &mut self.syntax {
+            syntax.edit(&self.buffer, inverse, self.edits);
+        }
+    }
+
+    pub fn set_syntax(&mut self, syntax: Option<Syntax>) {
+        self.syntax = syntax;
+    }
+
+    pub fn syntax(&self) -> Option<&Syntax> {
+        self.syntax.as_ref()
+    }
+
+    pub fn start_parse(&mut self) -> Option<ParseJob> {
+        self.syntax.as_mut()?.start_parse(&self.buffer, self.edits)
+    }
+
+    pub fn finish_parse(&mut self, parsed: Parsed) -> bool {
+        self.syntax
+            .as_mut()
+            .is_some_and(|syntax| syntax.finish(parsed))
+    }
+
+    pub fn set_line_ending(&mut self, ending: LineEnding) {
+        self.line_ending = ending;
+    }
+
+    fn sync_line_ending(&mut self) {
+        if let Some(ending) = LineEnding::of_first_line(&self.buffer) {
+            self.line_ending = ending;
+        }
     }
 
     pub fn break_group(&mut self) {
@@ -266,6 +339,52 @@ mod tests {
         assert_eq!(LineEnding::detect("a\nb"), LineEnding::LF);
         assert_eq!(LineEnding::detect("a\r\nb"), LineEnding::CRLF);
         assert_eq!(LineEnding::detect("abc"), LineEnding::platform());
+    }
+
+    #[test]
+    fn reads_line_ending_of_first_line() {
+        assert_eq!(
+            LineEnding::of_first_line(&Buffer::new("a\nb\r\n")),
+            Some(LineEnding::LF)
+        );
+        assert_eq!(
+            LineEnding::of_first_line(&Buffer::new("é\r\nb")),
+            Some(LineEnding::CRLF)
+        );
+        assert_eq!(
+            LineEnding::of_first_line(&Buffer::new("\nb")),
+            Some(LineEnding::LF)
+        );
+        assert_eq!(LineEnding::of_first_line(&Buffer::new("a\rb")), None);
+        assert_eq!(LineEnding::of_first_line(&Buffer::new("abc")), None);
+    }
+
+    #[test]
+    fn undo_and_redo_follow_converted_line_endings() {
+        let mut doc = Document::new();
+        doc.apply(insert(0, "a\nb")).unwrap();
+        doc.break_group();
+        doc.apply(Edit {
+            start: 0,
+            end: 3,
+            text: "a\r\nb".into(),
+        })
+        .unwrap();
+        doc.set_line_ending(LineEnding::CRLF);
+
+        doc.undo().unwrap();
+        assert_eq!(doc.line_ending(), LineEnding::LF);
+        doc.redo().unwrap();
+        assert_eq!(doc.line_ending(), LineEnding::CRLF);
+    }
+
+    #[test]
+    fn undo_keeps_chosen_line_ending_without_line_breaks() {
+        let mut doc = Document::new();
+        doc.set_line_ending(LineEnding::LF);
+        doc.apply(insert(0, "abc")).unwrap();
+        doc.undo().unwrap();
+        assert_eq!(doc.line_ending(), LineEnding::LF);
     }
 
     #[test]

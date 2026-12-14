@@ -1,9 +1,13 @@
 use gpui::prelude::FluentBuilder;
-use gpui::{Div, ParentElement, Pixels, Rgba, ShapedLine, Styled, TextRun, Window, div, font, px};
+use gpui::{
+    Div, HighlightStyle, ParentElement, Pixels, Rgba, ShapedLine, Styled, StyledText, TextRun,
+    Window, div, font, px,
+};
 use std::ops::Range;
 
 use super::EditorView;
 use super::caret::{Saber, cursor_bar, saber_blade, saber_trail};
+use super::highlight::SyntaxSpans;
 use super::selection::{SelectionEdge, line_span, selection_rect};
 use crate::settings::{FontSettings, Settings};
 
@@ -22,6 +26,7 @@ impl EditorView {
         }
         self.had_selection = !sel.is_empty();
         self.gutter_width = self.measure_gutter(settings, window);
+        let spans = self.syntax_spans(self.visible_bytes(&range), &settings.theme);
 
         range
             .clone()
@@ -30,11 +35,13 @@ impl EditorView {
                     visible: &range,
                     saber,
                 });
-                let row = self.render_row(i, cursor, &sel, settings, window);
+                let row = self.render_row(i, cursor, &sel, &spans, settings, window);
                 let numbered = self.gutter_width > px(0.);
+                let highlighted = i == cursor_line && !self.single_line;
                 div()
                     .flex()
                     .w_full()
+                    .when(highlighted, |line| line.bg(settings.theme.cursor_line_bg))
                     .when(numbered, |line| {
                         line.child(gutter(i, i == cursor_line, self.gutter_width, settings))
                     })
@@ -43,12 +50,24 @@ impl EditorView {
             .collect()
     }
 
+    fn visible_bytes(&self, range: &Range<usize>) -> Range<usize> {
+        if range.is_empty() {
+            return 0..0;
+        }
+        let buffer = self.buffer();
+        let start = buffer.offset_at(range.start, 0);
+        let end = buffer.line_range_at(buffer.offset_at(range.end - 1, 0)).end;
+        start..end
+    }
+
     fn measure_gutter(&self, settings: &Settings, window: &Window) -> Pixels {
         if self.single_line || !settings.editor.line_numbers {
             return px(0.);
         }
         let widest = self.buffer().len_lines().to_string();
-        shape(&widest, &settings.font, settings.theme.text, window).width + GUTTER_PADDING * 2.
+        shape(&widest, &settings.font, settings.theme.text, window).width
+            + GUTTER_PADDING
+            + GUTTER_GAP
     }
 
     fn render_row(
@@ -56,6 +75,7 @@ impl EditorView {
         line: usize,
         cursor: Option<CursorRow>,
         sel: &Range<usize>,
+        spans: &SyntaxSpans,
         settings: &Settings,
         window: &mut Window,
     ) -> Div {
@@ -65,6 +85,7 @@ impl EditorView {
         let line_start = self.buffer().offset_at(line, 0);
         let line_end = line_start + text.len();
         let span = line_span(sel, line_start, line_end);
+        let colors = spans.for_line(line_start..line_end);
         let first = self.highlights.partition_point(|r| r.end <= line_start);
         let marks: Vec<(usize, usize, bool)> = self.highlights[first..]
             .iter()
@@ -79,7 +100,7 @@ impl EditorView {
             .filter(|(start, end, _)| start < end)
             .collect();
 
-        let row = div()
+        let mut row = div()
             .h(settings.font.line_height())
             .flex_1()
             .min_w_0()
@@ -87,7 +108,7 @@ impl EditorView {
             .relative();
 
         if !is_cursor_row && span.is_none() && marks.is_empty() {
-            return row.child(text);
+            return row.child(line_text(text, colors));
         }
 
         let shaped = shape(&text, &settings.font, theme.text, window);
@@ -97,11 +118,6 @@ impl EditorView {
                 .move_to(line, shaped.x_for_index(col), cursor.and_then(|c| c.saber));
         }
 
-        let mut row = if is_cursor_row && !self.single_line {
-            row.bg(theme.cursor_line_bg)
-        } else {
-            row
-        };
         for (start, end, active) in marks {
             let left = shaped.x_for_index(start);
             row = row.child(
@@ -137,7 +153,7 @@ impl EditorView {
         let line_height = settings.font.line_height();
         let glow = theme.cursor_glow.unwrap_or(theme.cursor);
         match cursor {
-            None => row.child(text),
+            None => row.child(line_text(text, colors)),
             Some(CursorRow {
                 visible,
                 saber: Some(saber),
@@ -149,10 +165,10 @@ impl EditorView {
                     line_height,
                     glow,
                 ))
-                .child(text)
+                .child(line_text(text, colors))
                 .child(saber_blade(&self.caret, line_height, glow)),
             Some(CursorRow { saber: None, .. }) => {
-                row.child(text)
+                row.child(line_text(text, colors))
                     .child(cursor_bar(&self.caret, line_height, theme.cursor))
             }
         }
@@ -160,6 +176,7 @@ impl EditorView {
 }
 
 const GUTTER_PADDING: Pixels = px(8.);
+const GUTTER_GAP: Pixels = px(20.);
 
 fn gutter(line: usize, current: bool, width: Pixels, settings: &Settings) -> Div {
     let theme = &settings.theme;
@@ -167,15 +184,25 @@ fn gutter(line: usize, current: bool, width: Pixels, settings: &Settings) -> Div
         .flex_none()
         .w(width)
         .h(settings.font.line_height())
-        .flex()
-        .justify_end()
-        .pr(GUTTER_PADDING)
+        .pl(GUTTER_PADDING)
         .text_color(if current {
             theme.text
         } else {
             theme.text_muted
         })
         .child((line + 1).to_string())
+}
+
+fn line_text(text: String, colors: Vec<(Range<usize>, Rgba)>) -> StyledText {
+    StyledText::new(text).with_highlights(colors.into_iter().map(|(range, color)| {
+        (
+            range,
+            HighlightStyle {
+                color: Some(color.into()),
+                ..Default::default()
+            },
+        )
+    }))
 }
 
 #[derive(Clone, Copy)]

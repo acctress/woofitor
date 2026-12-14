@@ -33,6 +33,8 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .px(px(8.))
+                .border_r_1()
+                .border_color(theme.border)
                 .child(label)
                 .on_click(cx.listener(move |this, _, window, cx| this.activate(index, window, cx)));
 

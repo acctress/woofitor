@@ -201,10 +201,12 @@ impl FindBar {
         if self.searched.as_ref() == Some(&key) {
             return;
         }
+
         let query_changed = self
             .searched
             .as_ref()
             .is_none_or(|(query, _)| *query != key.0);
+
         if query_changed && !self.queued.contains(&Queued::Nearest) {
             self.queued.push_back(Queued::Nearest);
         }

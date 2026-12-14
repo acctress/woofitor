@@ -1,7 +1,7 @@
 use gpui::{
     App, AppContext, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
     FontWeight, HighlightStyle, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    Render, ScrollStrategy, SharedString, StatefulInteractiveElement, Styled, StyledText,
+    Pixels, Render, ScrollStrategy, SharedString, StatefulInteractiveElement, Styled, StyledText,
     Subscription, UniformListScrollHandle, Window, actions, div, px, uniform_list,
 };
 use std::ops::Range;
@@ -14,6 +14,8 @@ use crate::settings::Settings;
 use crate::workspace::ModalView;
 
 const MAX_ROWS: usize = 12;
+const MAX_WIDTH: Pixels = px(560.);
+const WINDOW_FRACTION: f32 = 0.6;
 
 actions!(picker, [SelectNext, SelectPrevious, Confirm, Cancel]);
 
@@ -236,10 +238,11 @@ fn row_height(settings: &Settings) -> gpui::Pixels {
 }
 
 impl<D: PickerDelegate> Render for Picker<D> {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = cx.global::<Settings>().clone();
         let theme = &settings.theme;
         let rows = self.matches.len().min(MAX_ROWS);
+        let width = (window.viewport_size().width * WINDOW_FRACTION).min(MAX_WIDTH);
 
         let list = if self.matches.is_empty() {
             div()
@@ -270,7 +273,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.dismiss(window, cx)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .w(px(560.))
+            .w(width)
             .flex()
             .flex_col()
             .bg(theme.panel_bg)

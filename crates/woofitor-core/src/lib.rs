@@ -5,12 +5,14 @@ pub mod fuzzy;
 pub mod history;
 mod lines;
 pub mod search;
+pub mod syntax;
 mod word;
 
 pub use buffer::Buffer;
 pub use document::{Document, DocumentError, LineEnding, Saved, Snapshot};
 pub use edit::{Edit, EditError};
 pub use lines::LineEdit;
+pub use syntax::{ParseJob, Parsed, Syntax};
 
 #[cfg(test)]
 mod tests {

@@ -1,9 +1,9 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Animation, AnimationExt, AnyView, App, AppContext, BorrowAppContext, Context, DismissEvent,
-    Div, Entity, EntityId, FocusHandle, Focusable, InteractiveElement, IntoElement, ManagedView,
-    MouseButton, ParentElement, Render, Styled, Subscription, Window, actions, div, ease_out_quint,
-    px,
+    Action, Animation, AnimationExt, AnyView, App, AppContext, BorrowAppContext, Context,
+    DismissEvent, Div, Entity, EntityId, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    KeyContext, ManagedView, MouseButton, ParentElement, Render, Styled, Subscription, Window,
+    actions, div, ease_out_quint, px,
 };
 use std::any::TypeId;
 use std::rc::Rc;
@@ -13,6 +13,7 @@ use crate::editor::ToggleLineNumbers;
 use crate::settings::{ConfigChange, ConfigWrite, Settings};
 use crate::status_bar::StatusBar;
 use crate::theme::Theme;
+use crate::ui::shortcut_in_context;
 
 mod tab_bar;
 mod tabs;
@@ -265,7 +266,7 @@ impl Render for Workspace {
 
         let editor = match self.tabs.get(self.active) {
             Some(tab) => div().flex_1().min_h_0().child(tab.editor.clone()),
-            None => div().flex_1().bg(theme.editor_bg),
+            None => empty_state(&settings, cx),
         };
 
         let editor_area = div()
@@ -274,7 +275,9 @@ impl Render for Workspace {
             .h_full()
             .flex()
             .flex_col()
-            .child(self.render_tab_bar(&settings, cx))
+            .when(!self.tabs.is_empty(), |area| {
+                area.child(self.render_tab_bar(&settings, cx))
+            })
             .child(editor);
 
         div()
@@ -386,6 +389,48 @@ impl Workspace {
 
 fn animation() -> Animation {
     Animation::new(Duration::from_millis(180)).with_easing(ease_out_quint())
+}
+
+fn empty_state(settings: &Settings, cx: &App) -> Div {
+    let theme = &settings.theme;
+    let mut workspace = KeyContext::default();
+    workspace.add("Workspace");
+    let contexts = [workspace];
+    let hint = |label: &'static str, action: &dyn Action| {
+        shortcut_in_context(action, &contexts, cx).map(|keys| {
+            div()
+                .flex()
+                .justify_between()
+                .gap(px(32.))
+                .child(div().text_color(theme.text_muted).child(label))
+                .child(div().text_color(theme.text).child(keys))
+        })
+    };
+
+    let hints = [
+        hint("New File", &tabs::NewFile),
+        hint("Open File", &tabs::Open),
+        hint("Command Palette", &crate::command_palette::Toggle),
+    ];
+
+    div()
+        .flex_1()
+        .bg(theme.editor_bg)
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(24.))
+        .font_family(settings.font.family.clone())
+        .text_size(settings.font.size())
+        .child(div().text_size(px(64.)).child("🐶"))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .children(hints.into_iter().flatten()),
+        )
 }
 
 fn panel_view(panel: Panel, theme: &Theme) -> Div {

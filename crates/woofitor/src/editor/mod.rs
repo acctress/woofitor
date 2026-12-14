@@ -3,11 +3,13 @@ mod caret;
 mod clipboard;
 mod file;
 mod find;
+mod highlight;
 mod input;
 mod lines;
 mod mouse;
 mod rows;
 mod selection;
+mod syntax;
 
 use gpui::{
     App, Context, ElementInputHandler, Entity, FocusHandle, Focusable, InteractiveElement,
@@ -15,14 +17,16 @@ use gpui::{
     UniformListScrollHandle, Window, canvas, div, px, uniform_list,
 };
 use std::ops::Range;
+use std::sync::Arc;
 
 use woofitor_core::{Buffer, Document, Edit};
 
 use crate::find_bar::FindBar;
+use crate::languages::Grammar;
 use crate::settings::Settings;
 use caret::{Caret, Saber};
 
-pub use actions::{Enter, ToggleLineNumbers};
+pub use actions::{Enter, ToggleLineEnding, ToggleLineNumbers};
 
 pub struct ViewState {
     anchor: usize,
@@ -46,6 +50,7 @@ pub struct EditorView {
     single_line: bool,
     highlights: Vec<Range<usize>>,
     find_bar: Option<Entity<FindBar>>,
+    grammar: Option<Arc<Grammar>>,
 }
 
 impl EditorView {
@@ -66,6 +71,7 @@ impl EditorView {
             single_line: false,
             highlights: Vec::new(),
             find_bar: None,
+            grammar: None,
         }
     }
 
@@ -193,6 +199,7 @@ impl EditorView {
             self.anchor = self.cursor;
             self.reveal_cursor();
             self.goal_col = None;
+            self.reparse(cx);
             cx.notify();
         }
     }

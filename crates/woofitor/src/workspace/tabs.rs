@@ -199,6 +199,7 @@ impl Workspace {
 
     fn add_tab(&mut self, document: Document, window: &mut Window, cx: &mut Context<Self>) {
         let editor = cx.new(|cx| EditorView::new(document, cx));
+        editor.update(cx, |editor, cx| editor.detect_language(cx));
         let _changed = cx.observe(&editor, |_, _, cx| cx.notify());
         self.tabs.push(Tab { editor, _changed });
         self.activate(self.tabs.len() - 1, window, cx);

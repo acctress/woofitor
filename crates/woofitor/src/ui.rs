@@ -8,11 +8,10 @@ use std::time::Duration;
 use crate::settings::Settings;
 
 pub mod icons {
-    pub const FILES: &str = "\u{f07b}";
-    pub const GIT: &str = "\u{f417}";
     pub const CLOSE: &str = "\u{f00d}";
     pub const ARROW_UP: &str = "\u{f062}";
     pub const ARROW_DOWN: &str = "\u{f063}";
+    pub const ZAP: &str = "\u{26a1}";
 }
 
 pub fn icon_button(

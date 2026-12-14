@@ -150,6 +150,24 @@ impl Buffer {
     pub fn from_utf16(&self, idx: usize) -> usize {
         self.rope.utf16_to_byte_idx(idx.min(self.rope.len_utf16()))
     }
+
+    pub fn point(&self, offset: usize) -> (usize, usize) {
+        let offset = offset.min(self.len());
+        let row = self.rope.byte_to_line_idx(offset, LineType::LF);
+        (row, offset - self.rope.line_to_byte_idx(row, LineType::LF))
+    }
+
+    pub fn chunks_in(&self, range: Range<usize>) -> impl Iterator<Item = &[u8]> {
+        self.rope.slice(range).chunks().map(str::as_bytes)
+    }
+
+    pub fn chunk_at(&self, offset: usize) -> &[u8] {
+        if offset >= self.len() {
+            return &[];
+        }
+        let (chunk, start) = self.rope.chunk(offset);
+        &chunk.as_bytes()[offset - start..]
+    }
 }
 
 impl std::fmt::Display for Buffer {

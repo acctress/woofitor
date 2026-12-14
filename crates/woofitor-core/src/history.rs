@@ -2,7 +2,6 @@ use crate::{
     buffer::Buffer,
     edit::{Edit, EditError},
 };
-use std::ops::Range;
 
 struct Entry {
     edit: Edit,
@@ -32,7 +31,7 @@ impl Default for History {
 }
 
 impl History {
-    pub fn apply(&mut self, buf: &mut Buffer, edit: Edit) -> Result<(), EditError> {
+    pub fn apply(&mut self, buf: &mut Buffer, edit: Edit) -> Result<Edit, EditError> {
         let inv = buf.apply(edit)?;
         self.redo.clear();
 
@@ -43,7 +42,7 @@ impl History {
                 .is_some_and(|t| merge(&mut t.edit, &inv));
         if !merged {
             self.undo.push(Entry {
-                edit: inv,
+                edit: inv.clone(),
                 state: self.state,
             });
         }
@@ -51,39 +50,37 @@ impl History {
         self.state = self.next_state;
         self.next_state += 1;
         self.sealed = false;
-        Ok(())
+        Ok(inv)
     }
 
-    pub fn undo(&mut self, buf: &mut Buffer) -> Result<Option<Range<usize>>, EditError> {
+    pub fn undo(&mut self, buf: &mut Buffer) -> Result<Option<Edit>, EditError> {
         let Some(entry) = self.undo.pop() else {
             return Ok(None);
         };
 
-        let change = entry.edit.start..entry.edit.start + entry.edit.text.len();
         let inv = buf.apply(entry.edit)?;
         self.redo.push(Entry {
-            edit: inv,
+            edit: inv.clone(),
             state: self.state,
         });
         self.state = entry.state;
         self.sealed = true;
-        Ok(Some(change))
+        Ok(Some(inv))
     }
 
-    pub fn redo(&mut self, buf: &mut Buffer) -> Result<Option<Range<usize>>, EditError> {
+    pub fn redo(&mut self, buf: &mut Buffer) -> Result<Option<Edit>, EditError> {
         let Some(entry) = self.redo.pop() else {
             return Ok(None);
         };
 
-        let change = entry.edit.start..entry.edit.start + entry.edit.text.len();
         let inv = buf.apply(entry.edit)?;
         self.undo.push(Entry {
-            edit: inv,
+            edit: inv.clone(),
             state: self.state,
         });
         self.state = entry.state;
         self.sealed = true;
-        Ok(Some(change))
+        Ok(Some(inv))
     }
 
     pub fn state(&self) -> u64 {
@@ -211,8 +208,9 @@ mod tests {
         let mut history = History::default();
 
         history.apply(&mut buf, edit(6, 11, "there")).unwrap();
-        assert_eq!(history.undo(&mut buf).unwrap(), Some(6..11));
-        assert_eq!(history.redo(&mut buf).unwrap(), Some(6..11));
+        let range = |e: Option<Edit>| e.map(|e| e.start..e.end);
+        assert_eq!(range(history.undo(&mut buf).unwrap()), Some(6..11));
+        assert_eq!(range(history.redo(&mut buf).unwrap()), Some(6..11));
     }
 
     #[test]
