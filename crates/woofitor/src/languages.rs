@@ -295,7 +295,10 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 fn cache_path(dir: &Path, source: &Source, extension: &str) -> PathBuf {
-    dir.join(format!("{}.{extension}", source.sha256.to_ascii_lowercase()))
+    dir.join(format!(
+        "{}.{extension}",
+        source.sha256.to_ascii_lowercase()
+    ))
 }
 
 fn read_cache(dir: &Path, config: &LanguageConfig) -> Option<Files> {
@@ -382,7 +385,10 @@ impl fmt::Display for LoadError {
                 url,
                 expected,
                 actual,
-            } => write!(f, "checksum mismatch for {url}: expected {expected}, got {actual}"),
+            } => write!(
+                f,
+                "checksum mismatch for {url}: expected {expected}, got {actual}"
+            ),
             Self::NotUtf8 => write!(f, "highlight query is not valid UTF-8"),
             Self::StorePoisoned => write!(f, "wasm store is unusable after an earlier panic"),
             Self::Wasm(err) => write!(f, "{err}"),

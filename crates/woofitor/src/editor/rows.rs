@@ -167,10 +167,9 @@ impl EditorView {
                 ))
                 .child(line_text(text, colors))
                 .child(saber_blade(&self.caret, line_height, glow)),
-            Some(CursorRow { saber: None, .. }) => {
-                row.child(line_text(text, colors))
-                    .child(cursor_bar(&self.caret, line_height, theme.cursor))
-            }
+            Some(CursorRow { saber: None, .. }) => row
+                .child(line_text(text, colors))
+                .child(cursor_bar(&self.caret, line_height, theme.cursor)),
         }
     }
 }

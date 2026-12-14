@@ -193,8 +193,9 @@ fn job_row(job: &Job, jobs: &Entity<Jobs>, settings: &Settings) -> Div {
             .gap(px(4.))
             .child(header)
             .child(progress_bar(progress, job.id.as_u64(), settings)),
-        JobState::Done => div()
-            .child(header.child(div().text_color(theme.text_muted).child("done"))),
+        JobState::Done => {
+            div().child(header.child(div().text_color(theme.text_muted).child("done")))
+        }
         JobState::Failed(reason) => {
             let id = job.id;
             let jobs = jobs.clone();
@@ -230,19 +231,22 @@ fn progress_bar(progress: &Progress, id: u64, settings: &Settings) -> Div {
         .rounded(px(2.))
         .overflow_hidden()
         .bg(theme.border);
-    let fill = div().absolute().top_0().h_full().rounded(px(2.)).bg(theme.cursor);
+    let fill = div()
+        .absolute()
+        .top_0()
+        .h_full()
+        .rounded(px(2.))
+        .bg(theme.cursor);
 
     match progress {
         Progress::Fraction(fraction) => {
             track.child(fill.left_0().w(relative(fraction.clamp(0., 1.))))
         }
-        Progress::Intermediate => track.child(
-            fill.w(relative(0.3)).with_animation(
-                ("job-progress", id),
-                Animation::new(Duration::from_millis(1200)).repeat(),
-                |fill, t| fill.left(relative(t * 1.3 - 0.3)),
-            ),
-        ),
+        Progress::Intermediate => track.child(fill.w(relative(0.3)).with_animation(
+            ("job-progress", id),
+            Animation::new(Duration::from_millis(1200)).repeat(),
+            |fill, t| fill.left(relative(t * 1.3 - 0.3)),
+        )),
     }
 }
 

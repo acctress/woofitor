@@ -5,6 +5,7 @@ mod find_bar;
 mod go_to_line;
 mod jobs;
 mod keymap;
+mod languages;
 mod picker;
 mod settings;
 mod status_bar;
@@ -12,7 +13,6 @@ mod theme;
 mod theme_selector;
 mod ui;
 mod workspace;
-mod languages;
 
 use gpui::{
     App, AppContext, Bounds, Focusable, QuitMode, TaskExt, WindowBounds, WindowOptions, px, size,

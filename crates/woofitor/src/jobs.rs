@@ -62,10 +62,10 @@ impl Jobs {
         let Some(job) = self.jobs.iter_mut().find(|job| job.id == id) else {
             return;
         };
-        
+
         let done = matches!(state, JobState::Done);
         job.state = state;
-        
+
         if done {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(DONE_LINGER).await;
@@ -73,7 +73,7 @@ impl Jobs {
             })
             .detach();
         }
-        
+
         cx.notify();
     }
 

@@ -151,7 +151,10 @@ mod tests {
     fn insertion_within_a_line() {
         let mut buffer = Buffer::new("ab\ncd");
         let edit = apply(&mut buffer, 4, 4, "xy");
-        assert_eq!((edit.start_byte, edit.old_end_byte, edit.new_end_byte), (4, 4, 6));
+        assert_eq!(
+            (edit.start_byte, edit.old_end_byte, edit.new_end_byte),
+            (4, 4, 6)
+        );
         assert_eq!(edit.start_position, Point::new(1, 1));
         assert_eq!(edit.old_end_position, Point::new(1, 1));
         assert_eq!(edit.new_end_position, Point::new(1, 3));
@@ -161,7 +164,10 @@ mod tests {
     fn multi_line_deletion_over_crlf() {
         let mut buffer = Buffer::new("ab\r\ncd\r\nef");
         let edit = apply(&mut buffer, 1, 9, "");
-        assert_eq!((edit.start_byte, edit.old_end_byte, edit.new_end_byte), (1, 9, 1));
+        assert_eq!(
+            (edit.start_byte, edit.old_end_byte, edit.new_end_byte),
+            (1, 9, 1)
+        );
         assert_eq!(edit.start_position, Point::new(0, 1));
         assert_eq!(edit.old_end_position, Point::new(2, 1));
         assert_eq!(edit.new_end_position, Point::new(0, 1));
@@ -220,7 +226,10 @@ mod tests {
         syntax.edit(&buffer, &inverse, 1);
         assert!(!parse_now(&mut syntax, &buffer, 1));
 
-        assert_eq!(syntax.tree().unwrap().root_node().to_sexp(), full_parse(&buffer));
+        assert_eq!(
+            syntax.tree().unwrap().root_node().to_sexp(),
+            full_parse(&buffer)
+        );
     }
 
     #[test]
@@ -241,7 +250,10 @@ mod tests {
 
         assert!(syntax.finish(job.run()));
         assert!(!parse_now(&mut syntax, &buffer, 1));
-        assert_eq!(syntax.tree().unwrap().root_node().to_sexp(), full_parse(&buffer));
+        assert_eq!(
+            syntax.tree().unwrap().root_node().to_sexp(),
+            full_parse(&buffer)
+        );
     }
 
     #[test]

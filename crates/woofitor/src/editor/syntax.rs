@@ -43,11 +43,7 @@ impl EditorView {
                 if self.language_for_path(cx).as_ref() != Some(&grammar.name) {
                     return;
                 }
-                let parser = cx
-                    .global::<GlobalLanguages>()
-                    .0
-                    .read(cx)
-                    .parser(grammar);
+                let parser = cx.global::<GlobalLanguages>().0.read(cx).parser(grammar);
                 match parser {
                     Ok(parser) => Some(Syntax::new(parser)),
                     Err(err) => {

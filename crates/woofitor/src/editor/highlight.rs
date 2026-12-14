@@ -177,10 +177,7 @@ mod tests {
         let spans = SyntaxSpans {
             spans: vec![(0..4, red()), (6..14, green()), (20..22, blue())],
         };
-        assert_eq!(
-            spans.for_line(5..12),
-            vec![(1..7, green())]
-        );
+        assert_eq!(spans.for_line(5..12), vec![(1..7, green())]);
         assert_eq!(spans.for_line(14..20), vec![]);
     }
 }
