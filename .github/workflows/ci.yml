@@ -16,16 +16,45 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
-  release:
+  build:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test
-    runs-on: windows-latest
-    permissions:
-      contents: write
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x86_64
+          - os: ubuntu-latest
+            name: linux-x86_64
+          - os: macos-latest
+            name: macos-aarch64
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
       - run: rustup update stable
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev
       - run: cargo build --release -p woofitor
-      - run: gh release create ${{ github.ref_name }} target/release/woofitor.exe --generate-notes
+      - if: runner.os == 'Windows'
+        run: Compress-Archive target/release/woofitor.exe woofitor-${{ matrix.name }}.zip
+      - if: runner.os != 'Windows'
+        run: tar -czf woofitor-${{ matrix.name }}.tar.gz -C target/release woofitor
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: woofitor-${{ matrix.name }}.*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: gh release create ${{ github.ref_name }} woofitor-* --repo ${{ github.repository }} --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

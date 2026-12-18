@@ -1,9 +1,9 @@
+use crate::settings::merge;
 use gpui::{App, SharedString};
 use serde::Deserialize;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
-use crate::settings::merge;
 
 pub const ICONS_FILE: &str = "icons.toml";
 pub const ICON_FONT: &str = "Symbols Nerd Font Mono";
