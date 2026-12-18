@@ -56,6 +56,7 @@ impl EditorView {
         };
 
         self.grammar = grammar;
+        self.code_parser = None;
         self.document.set_syntax(syntax);
         self.reparse(cx);
         cx.notify();

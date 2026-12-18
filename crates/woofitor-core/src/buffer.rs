@@ -157,6 +157,11 @@ impl Buffer {
         (row, offset - self.rope.line_to_byte_idx(row, LineType::LF))
     }
 
+    pub fn line_start(&self, row: usize) -> Option<usize> {
+        (row < self.rope.len_lines(LineType::LF))
+            .then(|| self.rope.line_to_byte_idx(row, LineType::LF))
+    }
+
     pub fn chunks_in(&self, range: Range<usize>) -> impl Iterator<Item = &[u8]> {
         self.rope.slice(range).chunks().map(str::as_bytes)
     }

@@ -1,0 +1,279 @@
+[default]
+glyph = ""
+
+[names]
+"cargo.toml" = { glyph = "", color = "orange" }
+"cargo.lock" = { glyph = "", color = "orange" }
+"rust-toolchain" = { glyph = "", color = "orange" }
+"rust-toolchain.toml" = { glyph = "", color = "orange" }
+makefile = { glyph = "" }
+gnumakefile = { glyph = "" }
+justfile = { glyph = "" }
+dockerfile = { glyph = "\U000F0868", color = "blue" }
+containerfile = { glyph = "\U000F0868", color = "blue" }
+"docker-compose.yml" = { glyph = "\U000F0868", color = "blue" }
+"docker-compose.yaml" = { glyph = "\U000F0868", color = "blue" }
+"compose.yml" = { glyph = "\U000F0868", color = "blue" }
+"compose.yaml" = { glyph = "\U000F0868", color = "blue" }
+".dockerignore" = { glyph = "\U000F0868", color = "blue" }
+".gitignore" = { glyph = "", color = "red" }
+".gitattributes" = { glyph = "", color = "red" }
+".gitmodules" = { glyph = "", color = "red" }
+".gitconfig" = { glyph = "", color = "red" }
+".git-blame-ignore-revs" = { glyph = "", color = "red" }
+".gitlab-ci.yml" = { glyph = "", color = "red" }
+license = { glyph = "", color = "yellow" }
+"license.md" = { glyph = "", color = "yellow" }
+"license.txt" = { glyph = "", color = "yellow" }
+copying = { glyph = "", color = "yellow" }
+readme = { glyph = "\U000F00BA" }
+"readme.md" = { glyph = "\U000F00BA" }
+"security.md" = { glyph = "\U000F0483" }
+"code_of_conduct.md" = { glyph = "", color = "red" }
+"package.json" = { glyph = "", color = "red" }
+"package-lock.json" = { glyph = "", color = "red" }
+".npmrc" = { glyph = "", color = "red" }
+".nvmrc" = { glyph = "", color = "green" }
+"tsconfig.json" = { glyph = "", color = "blue" }
+"pnpm-lock.yaml" = { glyph = "", color = "yellow" }
+"bun.lockb" = { glyph = "", color = "orange" }
+"bun.lock" = { glyph = "", color = "orange" }
+"vite.config.ts" = { glyph = "", color = "purple" }
+"vite.config.js" = { glyph = "", color = "purple" }
+"tailwind.config.js" = { glyph = "\U000F13FF", color = "cyan" }
+"tailwind.config.ts" = { glyph = "\U000F13FF", color = "cyan" }
+".prettierrc" = { glyph = "", color = "blue" }
+".prettierrc.json" = { glyph = "", color = "blue" }
+".prettierignore" = { glyph = "", color = "blue" }
+".eslintrc" = { glyph = "", color = "purple" }
+"eslint.config.js" = { glyph = "", color = "purple" }
+"eslint.config.mjs" = { glyph = "", color = "purple" }
+".editorconfig" = { glyph = "", color = "red" }
+".env" = { glyph = "", color = "yellow" }
+"cmakelists.txt" = { glyph = "", color = "blue" }
+"go.mod" = { glyph = "", color = "cyan" }
+"go.sum" = { glyph = "", color = "cyan" }
+"go.work" = { glyph = "", color = "cyan" }
+"pyproject.toml" = { glyph = "", color = "yellow" }
+"requirements.txt" = { glyph = "", color = "yellow" }
+"setup.py" = { glyph = "", color = "yellow" }
+gemfile = { glyph = "", color = "red" }
+"gemfile.lock" = { glyph = "", color = "red" }
+rakefile = { glyph = "", color = "red" }
+"build.gradle" = { glyph = "", color = "blue" }
+"build.gradle.kts" = { glyph = "", color = "blue" }
+"settings.gradle" = { glyph = "", color = "blue" }
+gradlew = { glyph = "", color = "blue" }
+"pom.xml" = { glyph = "", color = "red" }
+"flake.nix" = { glyph = "", color = "blue" }
+"flake.lock" = { glyph = "", color = "blue" }
+"default.nix" = { glyph = "", color = "blue" }
+"shell.nix" = { glyph = "", color = "blue" }
+"mix.exs" = { glyph = "", color = "purple" }
+"mix.lock" = { glyph = "", color = "purple" }
+"build.zig" = { glyph = "", color = "orange" }
+"build.zig.zon" = { glyph = "", color = "orange" }
+".clang-format" = { glyph = "", color = "blue" }
+".clang-tidy" = { glyph = "", color = "blue" }
+".bashrc" = { glyph = "", color = "green" }
+".bash_profile" = { glyph = "", color = "green" }
+".zshrc" = { glyph = "", color = "green" }
+".zprofile" = { glyph = "", color = "green" }
+".vimrc" = { glyph = "", color = "green" }
+procfile = { glyph = "", color = "purple" }
+vagrantfile = { glyph = "", color = "blue" }
+"favicon.ico" = { glyph = "", color = "yellow" }
+"robots.txt" = { glyph = "\U000F06A9", color = "blue" }
+
+[extensions]
+rs = { glyph = "", color = "orange" }
+toml = { glyph = "", color = "brown" }
+c = { glyph = "", color = "blue" }
+h = { glyph = "", color = "purple" }
+cpp = { glyph = "", color = "blue" }
+cc = { glyph = "", color = "red" }
+cxx = { glyph = "", color = "blue" }
+hpp = { glyph = "", color = "purple" }
+hh = { glyph = "", color = "purple" }
+m = { glyph = "", color = "blue" }
+mm = { glyph = "", color = "blue" }
+cu = { glyph = "", color = "green" }
+cuh = { glyph = "", color = "purple" }
+cs = { glyph = "\U000F031B", color = "green" }
+cshtml = { glyph = "\U000F1997", color = "purple" }
+razor = { glyph = "\U000F1998", color = "purple" }
+sln = { glyph = "", color = "purple" }
+csproj = { glyph = "\U000F0AAE", color = "purple" }
+go = { glyph = "", color = "cyan" }
+java = { glyph = "", color = "red" }
+kt = { glyph = "", color = "purple" }
+kts = { glyph = "", color = "purple" }
+scala = { glyph = "", color = "red" }
+sc = { glyph = "", color = "red" }
+gradle = { glyph = "", color = "blue" }
+swift = { glyph = "", color = "orange" }
+dart = { glyph = "", color = "blue" }
+py = { glyph = "", color = "yellow" }
+pyi = { glyph = "", color = "yellow" }
+pyw = { glyph = "", color = "blue" }
+ipynb = { glyph = "", color = "orange" }
+rb = { glyph = "", color = "red" }
+erb = { glyph = "", color = "red" }
+php = { glyph = "", color = "purple" }
+pl = { glyph = "", color = "blue" }
+pm = { glyph = "", color = "blue" }
+lua = { glyph = "", color = "blue" }
+luau = { glyph = "", color = "blue" }
+js = { glyph = "", color = "yellow" }
+mjs = { glyph = "", color = "yellow" }
+cjs = { glyph = "", color = "yellow" }
+jsx = { glyph = "", color = "cyan" }
+ts = { glyph = "", color = "blue" }
+mts = { glyph = "", color = "blue" }
+cts = { glyph = "", color = "blue" }
+"d.ts" = { glyph = "", color = "orange" }
+tsx = { glyph = "", color = "blue" }
+coffee = { glyph = "", color = "yellow" }
+vue = { glyph = "", color = "green" }
+svelte = { glyph = "", color = "red" }
+astro = { glyph = "", color = "red" }
+html = { glyph = "", color = "red" }
+htm = { glyph = "", color = "red" }
+haml = { glyph = "" }
+hbs = { glyph = "", color = "orange" }
+mustache = { glyph = "", color = "orange" }
+twig = { glyph = "", color = "green" }
+liquid = { glyph = "", color = "green" }
+ejs = { glyph = "", color = "yellow" }
+css = { glyph = "", color = "purple" }
+scss = { glyph = "", color = "red" }
+sass = { glyph = "", color = "red" }
+less = { glyph = "", color = "purple" }
+styl = { glyph = "", color = "green" }
+json = { glyph = "", color = "yellow" }
+jsonc = { glyph = "", color = "yellow" }
+json5 = { glyph = "", color = "yellow" }
+yaml = { glyph = "", color = "red" }
+yml = { glyph = "", color = "red" }
+xml = { glyph = "\U000F05C0", color = "orange" }
+xaml = { glyph = "\U000F0673", color = "purple" }
+ini = { glyph = "" }
+conf = { glyph = "" }
+cfg = { glyph = "" }
+env = { glyph = "", color = "yellow" }
+lock = { glyph = "" }
+md = { glyph = "" }
+markdown = { glyph = "" }
+mdx = { glyph = "", color = "blue" }
+rmd = { glyph = "", color = "blue" }
+tex = { glyph = "", color = "green" }
+typ = { glyph = "", color = "cyan" }
+org = { glyph = "", color = "cyan" }
+txt = { glyph = "\U000F0219", color = "green" }
+log = { glyph = "\U000F0331" }
+csv = { glyph = "", color = "green" }
+diff = { glyph = "" }
+patch = { glyph = "" }
+vim = { glyph = "", color = "green" }
+sh = { glyph = "" }
+bash = { glyph = "", color = "green" }
+zsh = { glyph = "", color = "green" }
+fish = { glyph = "" }
+ksh = { glyph = "" }
+awk = { glyph = "" }
+nu = { glyph = "", color = "green" }
+ps1 = { glyph = "\U000F0A0A", color = "blue" }
+psm1 = { glyph = "\U000F0A0A", color = "blue" }
+bat = { glyph = "", color = "green" }
+sql = { glyph = "" }
+sqlite = { glyph = "" }
+sqlite3 = { glyph = "" }
+db = { glyph = "" }
+prisma = { glyph = "", color = "blue" }
+graphql = { glyph = "", color = "red" }
+gql = { glyph = "", color = "red" }
+ex = { glyph = "", color = "purple" }
+exs = { glyph = "", color = "purple" }
+heex = { glyph = "", color = "purple" }
+erl = { glyph = "", color = "red" }
+hrl = { glyph = "", color = "red" }
+gleam = { glyph = "", color = "red" }
+hs = { glyph = "", color = "purple" }
+lhs = { glyph = "", color = "purple" }
+ml = { glyph = "", color = "orange" }
+mli = { glyph = "", color = "orange" }
+fs = { glyph = "", color = "blue" }
+fsx = { glyph = "", color = "blue" }
+clj = { glyph = "", color = "green" }
+cljc = { glyph = "", color = "green" }
+cljs = { glyph = "", color = "blue" }
+edn = { glyph = "", color = "blue" }
+elm = { glyph = "", color = "blue" }
+nim = { glyph = "", color = "yellow" }
+zig = { glyph = "", color = "orange" }
+odin = { glyph = "\U000F07E2", color = "blue" }
+v = { glyph = "\U000F035B", color = "green" }
+d = { glyph = "", color = "red" }
+cr = { glyph = "" }
+jl = { glyph = "", color = "purple" }
+r = { glyph = "\U000F07D4", color = "blue" }
+f90 = { glyph = "\U000F121A", color = "purple" }
+ada = { glyph = "", color = "blue" }
+adb = { glyph = "", color = "blue" }
+cob = { glyph = "", color = "blue" }
+vala = { glyph = "", color = "purple" }
+hx = { glyph = "", color = "orange" }
+sol = { glyph = "", color = "blue" }
+asm = { glyph = "", color = "cyan" }
+s = { glyph = "", color = "blue" }
+nix = { glyph = "", color = "blue" }
+tf = { glyph = "", color = "purple" }
+tfvars = { glyph = "", color = "purple" }
+cmake = { glyph = "", color = "blue" }
+mk = { glyph = "" }
+glsl = { glyph = "", color = "blue" }
+vert = { glyph = "", color = "blue" }
+frag = { glyph = "", color = "blue" }
+wgsl = { glyph = "", color = "blue" }
+wasm = { glyph = "", color = "blue" }
+ino = { glyph = "", color = "cyan" }
+qml = { glyph = "", color = "green" }
+pro = { glyph = "", color = "yellow" }
+gd = { glyph = "" }
+tscn = { glyph = "" }
+godot = { glyph = "" }
+svg = { glyph = "\U000F0721", color = "orange" }
+png = { glyph = "", color = "purple" }
+jpg = { glyph = "", color = "purple" }
+jpeg = { glyph = "", color = "purple" }
+gif = { glyph = "", color = "purple" }
+webp = { glyph = "", color = "purple" }
+bmp = { glyph = "", color = "purple" }
+ico = { glyph = "", color = "yellow" }
+pdf = { glyph = "", color = "red" }
+ttf = { glyph = "" }
+otf = { glyph = "" }
+woff = { glyph = "" }
+woff2 = { glyph = "" }
+mp3 = { glyph = "", color = "blue" }
+flac = { glyph = "", color = "blue" }
+wav = { glyph = "", color = "blue" }
+ogg = { glyph = "", color = "blue" }
+mp4 = { glyph = "", color = "orange" }
+mkv = { glyph = "", color = "orange" }
+webm = { glyph = "", color = "orange" }
+mov = { glyph = "", color = "orange" }
+zip = { glyph = "", color = "yellow" }
+gz = { glyph = "", color = "yellow" }
+tgz = { glyph = "", color = "yellow" }
+7z = { glyph = "", color = "yellow" }
+rar = { glyph = "", color = "yellow" }
+xz = { glyph = "", color = "yellow" }
+zst = { glyph = "", color = "yellow" }
+exe = { glyph = "", color = "red" }
+bin = { glyph = "", color = "red" }
+o = { glyph = "", color = "red" }
+dll = { glyph = "", color = "brown" }
+so = { glyph = "" }
+dylib = { glyph = "" }
+a = { glyph = "" }

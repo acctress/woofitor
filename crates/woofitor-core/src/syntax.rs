@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use tree_sitter::{InputEdit, Parser, Point, Tree};
 
-use crate::{Buffer, Edit};
+use crate::{Buffer, Diagnostic, Edit, Severity};
 
 pub struct Syntax {
     id: u64,
@@ -24,6 +24,17 @@ pub struct Parsed {
     parser: Parser,
     tree: Option<Tree>,
     edits: u64,
+    errors: Vec<Diagnostic>,
+}
+
+impl Parsed {
+    pub(crate) fn revision(&self) -> u64 {
+        self.edits
+    }
+
+    pub(crate) fn take_errors(&mut self) -> Vec<Diagnostic> {
+        std::mem::take(&mut self.errors)
+    }
 }
 
 impl Syntax {
@@ -64,6 +75,10 @@ impl Syntax {
         })
     }
 
+    pub(crate) fn owns(&self, parsed: &Parsed) -> bool {
+        parsed.syntax == self.id
+    }
+
     pub(crate) fn finish(&mut self, parsed: Parsed) -> bool {
         if parsed.syntax != self.id {
             return false;
@@ -97,11 +112,48 @@ impl ParseJob {
             self.old_tree.as_ref(),
             None,
         );
+        let errors = tree.as_ref().map(syntax_errors).unwrap_or_default();
         Parsed {
             syntax: self.syntax,
             parser: self.parser,
             tree,
             edits: self.edits,
+            errors,
+        }
+    }
+}
+
+fn syntax_errors(tree: &Tree) -> Vec<Diagnostic> {
+    let mut errors = Vec::new();
+    let mut cursor = tree.walk();
+    loop {
+        let node = cursor.node();
+        let message = if node.is_error() {
+            Some("syntax error".to_string())
+        } else if node.is_missing() {
+            Some(format!("missing `{}`", node.kind()))
+        } else {
+            None
+        };
+        let reported = message.is_some();
+        if let Some(message) = message {
+            errors.push(Diagnostic {
+                range: node.byte_range(),
+                severity: Severity::Error,
+                message,
+                source: Some("tree-sitter".into()),
+            });
+        }
+        if !reported && node.has_error() && cursor.goto_first_child() {
+            continue;
+        }
+        loop {
+            if cursor.goto_next_sibling() {
+                break;
+            }
+            if !cursor.goto_parent() {
+                return errors;
+            }
         }
     }
 }
@@ -264,5 +316,39 @@ mod tests {
         let mut new = Syntax::new(rust_parser());
         assert!(!new.finish(job.run()));
         assert!(new.tree().is_none());
+    }
+
+    fn errors_of(text: &str) -> Vec<Diagnostic> {
+        let buffer = Buffer::new(text);
+        let mut syntax = Syntax::new(rust_parser());
+        syntax.start_parse(&buffer, 0).unwrap().run().take_errors()
+    }
+
+    #[test]
+    fn valid_code_has_no_errors() {
+        assert!(errors_of("fn main() {\n    let x = 1;\n}\n").is_empty());
+    }
+
+    #[test]
+    fn broken_code_reports_errors_inside_the_text() {
+        let text = "fn main( {\n    let x = 1\n}\n";
+        let errors = errors_of(text);
+        assert!(!errors.is_empty());
+        for error in &errors {
+            assert!(error.range.start <= error.range.end && error.range.end <= text.len());
+            assert_eq!(error.severity, Severity::Error);
+            assert_eq!(error.source.as_deref(), Some("tree-sitter"));
+        }
+    }
+
+    #[test]
+    fn missing_tokens_are_named() {
+        let errors = errors_of("fn main() { let x = 1 }");
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.message == "missing `;`" && e.range.is_empty()),
+            "{errors:?}"
+        );
     }
 }

@@ -4,9 +4,11 @@ use crate::{
 };
 
 struct Entry {
-    edit: Edit,
+    edits: Vec<Edit>,
     state: u64,
 }
+
+pub type Step = (Edit, Buffer);
 
 pub struct History {
     undo: Vec<Entry>,
@@ -39,10 +41,13 @@ impl History {
             && self
                 .undo
                 .last_mut()
-                .is_some_and(|t| merge(&mut t.edit, &inv));
+                .is_some_and(|t| match t.edits.as_mut_slice() {
+                    [only] => merge(only, &inv),
+                    _ => false,
+                });
         if !merged {
             self.undo.push(Entry {
-                edit: inv.clone(),
+                edits: vec![inv.clone()],
                 state: self.state,
             });
         }
@@ -53,34 +58,76 @@ impl History {
         Ok(inv)
     }
 
-    pub fn undo(&mut self, buf: &mut Buffer) -> Result<Option<Edit>, EditError> {
+    pub fn apply_group(
+        &mut self,
+        buf: &mut Buffer,
+        edits: Vec<Edit>,
+    ) -> Result<Vec<Step>, EditError> {
+        let mut scratch = buf.clone();
+        let steps = replay(&mut scratch, edits)?;
+        if steps.is_empty() {
+            return Ok(steps);
+        }
+        *buf = scratch;
+        self.redo.clear();
+        self.undo.push(Entry {
+            edits: steps.iter().map(|(inverse, _)| inverse.clone()).collect(),
+            state: self.state,
+        });
+        self.state = self.next_state;
+        self.next_state += 1;
+        self.sealed = true;
+        Ok(steps)
+    }
+
+    pub fn undo(&mut self, buf: &mut Buffer) -> Result<Option<Vec<Step>>, EditError> {
         let Some(entry) = self.undo.pop() else {
             return Ok(None);
         };
 
-        let inv = buf.apply(entry.edit)?;
+        let mut scratch = buf.clone();
+        let steps = match replay(&mut scratch, entry.edits.iter().rev().cloned()) {
+            Ok(steps) => steps,
+            Err(err) => {
+                self.undo.push(entry);
+                return Err(err);
+            }
+        };
+        *buf = scratch;
         self.redo.push(Entry {
-            edit: inv.clone(),
+            edits: steps
+                .iter()
+                .rev()
+                .map(|(inverse, _)| inverse.clone())
+                .collect(),
             state: self.state,
         });
         self.state = entry.state;
         self.sealed = true;
-        Ok(Some(inv))
+        Ok(Some(steps))
     }
 
-    pub fn redo(&mut self, buf: &mut Buffer) -> Result<Option<Edit>, EditError> {
+    pub fn redo(&mut self, buf: &mut Buffer) -> Result<Option<Vec<Step>>, EditError> {
         let Some(entry) = self.redo.pop() else {
             return Ok(None);
         };
 
-        let inv = buf.apply(entry.edit)?;
+        let mut scratch = buf.clone();
+        let steps = match replay(&mut scratch, entry.edits.iter().cloned()) {
+            Ok(steps) => steps,
+            Err(err) => {
+                self.redo.push(entry);
+                return Err(err);
+            }
+        };
+        *buf = scratch;
         self.undo.push(Entry {
-            edit: inv.clone(),
+            edits: steps.iter().map(|(inverse, _)| inverse.clone()).collect(),
             state: self.state,
         });
         self.state = entry.state;
         self.sealed = true;
-        Ok(Some(inv))
+        Ok(Some(steps))
     }
 
     pub fn state(&self) -> u64 {
@@ -103,6 +150,13 @@ impl History {
     pub fn is_saved(&self) -> bool {
         self.saved == Some(self.state)
     }
+}
+
+fn replay(buf: &mut Buffer, edits: impl IntoIterator<Item = Edit>) -> Result<Vec<Step>, EditError> {
+    edits
+        .into_iter()
+        .map(|edit| Ok((buf.apply(edit)?, buf.clone())))
+        .collect()
 }
 
 fn merge(top: &mut Edit, new: &Edit) -> bool {
@@ -208,9 +262,46 @@ mod tests {
         let mut history = History::default();
 
         history.apply(&mut buf, edit(6, 11, "there")).unwrap();
-        let range = |e: Option<Edit>| e.map(|e| e.start..e.end);
+        let range = |steps: Option<Vec<Step>>| {
+            steps.and_then(|steps| steps.last().map(|(e, _)| e.start..e.end))
+        };
         assert_eq!(range(history.undo(&mut buf).unwrap()), Some(6..11));
         assert_eq!(range(history.redo(&mut buf).unwrap()), Some(6..11));
+    }
+
+    #[test]
+    fn a_group_undoes_and_redoes_as_one_step() {
+        let mut buf = Buffer::new("let x = fo");
+        let mut history = History::default();
+
+        history.apply(&mut buf, edit(10, 10, "o")).unwrap();
+        let steps = history
+            .apply_group(&mut buf, vec![edit(8, 11, "foo()"), edit(0, 0, "use a;\n")])
+            .unwrap();
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0].1.to_string(), "let x = foo()");
+        assert_eq!(buf.to_string(), "use a;\nlet x = foo()");
+
+        history.undo(&mut buf).unwrap();
+        assert_eq!(buf.to_string(), "let x = foo");
+        history.redo(&mut buf).unwrap();
+        assert_eq!(buf.to_string(), "use a;\nlet x = foo()");
+        history.undo(&mut buf).unwrap();
+        history.undo(&mut buf).unwrap();
+        assert_eq!(buf.to_string(), "let x = fo");
+    }
+
+    #[test]
+    fn a_group_with_a_bad_edit_changes_nothing() {
+        let mut buf = Buffer::new("meow");
+        let mut history = History::default();
+
+        let err = history
+            .apply_group(&mut buf, vec![edit(0, 1, "M"), edit(2, 99, "")])
+            .err();
+        assert_eq!(err, Some(EditError::OutOfBounds));
+        assert_eq!(buf.to_string(), "meow");
+        assert!(history.undo(&mut buf).unwrap().is_none());
     }
 
     #[test]

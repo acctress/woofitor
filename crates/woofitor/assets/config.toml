@@ -23,6 +23,30 @@ selection_radius = 4.0
 selection_newline_width = 6.0
 match_radius = 3.0
 
+[editor.squiggle]
+thickness = 1.0
+amplitude = 1.5
+wavelength = 6.0
+glow = false
+glow_radius = 6.0
+glow_opacity = 0.6
+
+[editor.hover]
+enabled = true
+delay_ms = 500
+hide_delay_ms = 250
+min_width = 420.0
+max_width = 800.0
+max_height = 360.0
+height_fraction = 0.6
+
+[editor.completion]
+enabled = true
+max_rows = 10
+width = 420.0
+docs_width = 380.0
+window_fraction = 0.45
+
 [window]
 width = 500.0
 height = 500.0
@@ -54,6 +78,7 @@ icon_button_size_small = 16.0
 
 [ui.tab_bar]
 padding = 6.0
+icons = true
 
 [ui.status_bar]
 height = 32.0
@@ -96,6 +121,7 @@ cursor_slide_ms = 90
 cursor_blink_ms = 1060
 saber_trail_ms = 300
 progress_ms = 1200
+squiggle_fade_ms = 240
 
 # override any colour of the active theme, e.g.
 #   cursor = "#ff0000"

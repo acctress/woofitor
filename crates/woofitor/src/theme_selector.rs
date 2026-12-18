@@ -1,6 +1,6 @@
 use gpui::{App, AppContext, BorrowAppContext, Context, SharedString, Window, actions};
 
-use crate::config;
+use crate::live_config;
 use crate::picker::{Picker, PickerDelegate, PickerItem};
 use crate::settings::{
     ConfigChange, ConfigWrite, Settings, ThemeEntry, available_themes, config_dir,
@@ -33,7 +33,7 @@ impl PickerDelegate for ThemeSelector {
 
     fn cancel(&mut self, _window: &mut Window, cx: &mut App) {
         apply(&self.original, cx);
-        config::reload_settings(cx);
+        live_config::reload_settings(cx);
     }
 }
 

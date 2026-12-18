@@ -5,6 +5,7 @@ use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
+use crate::icons::ICONS_FILE;
 use crate::jobs::{GlobalJobs, JobId, JobState};
 use crate::keymap::{self, KEYMAP_FILE, UserKeymap};
 use crate::project::SETTLE;
@@ -245,7 +246,9 @@ fn changes_for_path(path: &Path, dir: &Path) -> Changes {
         })
         .collect();
     match parts.as_slice() {
-        [name] if *name == CONFIG_FILE || *name == THEMES_DIR => Changes::SETTINGS,
+        [name] if *name == CONFIG_FILE || *name == ICONS_FILE || *name == THEMES_DIR => {
+            Changes::SETTINGS
+        }
         [name] if *name == KEYMAP_FILE => Changes::KEYMAP,
         [themes, file] if *themes == THEMES_DIR => {
             if Path::new(file).extension().is_some_and(|ext| ext == "toml") {

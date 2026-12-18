@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use crate::icons::Icons;
 use crate::theme::{ParsedTheme, Theme, parse_theme};
 
 const DEFAULT_CONFIG: &str = include_str!("../assets/config.toml");
@@ -182,6 +183,57 @@ pub struct EditorSettings {
     pub selection_newline_width: Pixels,
     #[serde(deserialize_with = "pixels")]
     pub match_radius: Pixels,
+    pub squiggle: SquiggleSettings,
+    pub hover: HoverSettings,
+    pub completion: CompletionSettings,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoverSettings {
+    pub enabled: bool,
+    #[serde(rename = "delay_ms", deserialize_with = "millis")]
+    pub delay: Duration,
+    #[serde(rename = "hide_delay_ms", deserialize_with = "millis")]
+    pub hide_delay: Duration,
+    #[serde(deserialize_with = "positive_pixels")]
+    pub min_width: Pixels,
+    #[serde(deserialize_with = "positive_pixels")]
+    pub max_width: Pixels,
+    #[serde(deserialize_with = "positive_pixels")]
+    pub max_height: Pixels,
+    #[serde(deserialize_with = "fraction")]
+    pub height_fraction: f32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompletionSettings {
+    pub enabled: bool,
+    #[serde(deserialize_with = "positive_count")]
+    pub max_rows: usize,
+    #[serde(deserialize_with = "positive_pixels")]
+    pub width: Pixels,
+    #[serde(deserialize_with = "positive_pixels")]
+    pub docs_width: Pixels,
+    #[serde(deserialize_with = "fraction")]
+    pub window_fraction: f32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SquiggleSettings {
+    #[serde(deserialize_with = "positive_pixels")]
+    pub thickness: Pixels,
+    #[serde(deserialize_with = "pixels")]
+    pub amplitude: Pixels,
+    #[serde(deserialize_with = "positive_pixels")]
+    pub wavelength: Pixels,
+    pub glow: bool,
+    #[serde(deserialize_with = "pixels")]
+    pub glow_radius: Pixels,
+    #[serde(deserialize_with = "fraction")]
+    pub glow_opacity: f32,
 }
 
 #[derive(Clone, Deserialize)]
@@ -234,6 +286,7 @@ impl UiSettings {
 pub struct TabBarSettings {
     #[serde(deserialize_with = "pixels")]
     pub padding: Pixels,
+    pub icons: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -325,6 +378,8 @@ pub struct AnimationSettings {
     pub saber_trail: Duration,
     #[serde(rename = "progress_ms", deserialize_with = "millis")]
     pub progress: Duration,
+    #[serde(rename = "squiggle_fade_ms", deserialize_with = "millis")]
+    pub squiggle_fade: Duration,
 }
 
 #[derive(Deserialize)]
@@ -351,6 +406,7 @@ pub struct Settings {
     pub colors: toml::Table,
     pub theme: Theme,
     pub theme_name: String,
+    pub icons: Icons,
 }
 
 impl Global for Settings {}
@@ -369,6 +425,7 @@ impl Settings {
             colors: config.colors,
             theme: theme.theme,
             theme_name: theme.name,
+            icons: Icons::read(dir)?,
         })
     }
 

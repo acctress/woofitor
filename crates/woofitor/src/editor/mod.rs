@@ -1,26 +1,33 @@
 mod actions;
 mod caret;
 mod clipboard;
+mod completion;
 mod file;
 mod find;
 mod highlight;
+mod hover;
 mod input;
 mod lines;
 mod mouse;
+mod popup;
 mod rows;
 mod selection;
+mod squiggle;
 mod syntax;
 
 use gpui::{
-    App, Context, ElementInputHandler, Entity, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Pixels, Point, Render, ScrollStrategy, Styled,
-    UniformListScrollHandle, Window, canvas, div, px, uniform_list,
+    App, ContentMask, Context, ElementInputHandler, Entity, FocusHandle, Focusable,
+    InteractiveElement, IntoElement, KeyContext, MouseButton, ParentElement, Pixels, Point, Render,
+    ScrollStrategy, StatefulInteractiveElement, Styled, UniformListScrollHandle, Window, bounds,
+    canvas, div, fill, point, px, size, uniform_list,
 };
 use std::ops::Range;
 use std::sync::Arc;
+use std::time::Duration;
 
-use woofitor_core::{Buffer, Document, Edit};
+use woofitor_core::{Buffer, Diagnostic, Document, Edit, ProviderId};
 
+use crate::documents::{DocumentEvent, DocumentId};
 use crate::find_bar::FindBar;
 use crate::languages::Grammar;
 use crate::settings::Settings;
@@ -35,6 +42,7 @@ pub struct ViewState {
 }
 
 pub struct EditorView {
+    id: DocumentId,
     document: Document,
     focus_handle: FocusHandle,
     cursor: usize,
@@ -51,11 +59,20 @@ pub struct EditorView {
     highlights: Vec<Range<usize>>,
     find_bar: Option<Entity<FindBar>>,
     grammar: Option<Arc<Grammar>>,
+    code_parser: Option<tree_sitter::Parser>,
+    births: squiggle::Births,
+    hover: hover::Hover,
+    completion: Option<completion::Completion>,
 }
+
+impl gpui::EventEmitter<DocumentEvent> for EditorView {}
+
+impl gpui::EventEmitter<crate::documents::PathChanged> for EditorView {}
 
 impl EditorView {
     pub fn new(document: Document, cx: &mut Context<Self>) -> Self {
         Self {
+            id: DocumentId::next(),
             document,
             focus_handle: cx.focus_handle(),
             cursor: 0,
@@ -72,6 +89,10 @@ impl EditorView {
             highlights: Vec::new(),
             find_bar: None,
             grammar: None,
+            code_parser: None,
+            births: squiggle::Births::default(),
+            hover: hover::Hover::default(),
+            completion: None,
         }
     }
 
@@ -162,6 +183,54 @@ impl EditorView {
         &self.document
     }
 
+    pub fn id(&self) -> DocumentId {
+        self.id
+    }
+
+    pub fn opened_event(&self, language: Option<gpui::SharedString>) -> DocumentEvent {
+        DocumentEvent::Opened {
+            id: self.id,
+            path: self.document.path().map(Into::into),
+            language,
+            text: self.document.buffer().clone(),
+            revision: self.document.revision(),
+        }
+    }
+
+    pub fn track(&mut self, provider: ProviderId) {
+        self.document.track(provider);
+    }
+
+    pub fn untrack(&mut self, provider: ProviderId, cx: &mut Context<Self>) {
+        self.document.untrack(provider);
+        cx.notify();
+    }
+
+    pub fn set_diagnostics(
+        &mut self,
+        provider: ProviderId,
+        revision: Option<u64>,
+        items: Vec<Diagnostic>,
+        cx: &mut Context<Self>,
+    ) {
+        let revision = revision.unwrap_or(self.document.revision());
+        if self.document.set_diagnostics(provider, revision, items) {
+            cx.notify();
+        }
+    }
+
+    fn text_changed(&mut self, cx: &mut Context<Self>) {
+        self.reparse(cx);
+        for (revision, inverse, text) in self.document.take_changes() {
+            cx.emit(DocumentEvent::Changed {
+                id: self.id,
+                revision,
+                inverse,
+                text,
+            });
+        }
+    }
+
     fn buffer(&self) -> &Buffer {
         self.document.buffer()
     }
@@ -195,13 +264,35 @@ impl EditorView {
         };
 
         if self.document.apply(edit).is_ok() {
+            self.dismiss_hover(cx);
             self.cursor = range.start + text.len();
             self.anchor = self.cursor;
             self.reveal_cursor();
             self.goal_col = None;
-            self.reparse(cx);
+            self.text_changed(cx);
+            self.refilter_completion(cx);
             cx.notify();
         }
+    }
+
+    fn apply_group(
+        &mut self,
+        edits: Vec<Edit>,
+        cursor: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.document.apply_group(edits).is_err() {
+            return;
+        }
+        self.dismiss_hover(cx);
+        self.cursor = cursor.min(self.buffer().len());
+        self.anchor = self.cursor;
+        self.reveal_cursor();
+        self.goal_col = None;
+        self.text_changed(cx);
+        cx.notify();
+        window.notify_text_selection_changed(&self.focus_handle);
     }
 
     fn replace_as_one_step(&mut self, range: Range<usize>, text: &str, cx: &mut Context<Self>) {
@@ -217,9 +308,16 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let moved = offset != self.cursor;
+        if moved {
+            self.dismiss_hover(cx);
+        }
         self.cursor = offset;
         if !select {
             self.anchor = offset;
+        }
+        if moved {
+            self.refilter_completion(cx);
         }
 
         self.reveal_cursor();
@@ -256,6 +354,32 @@ impl EditorView {
         self.goal_col = Some(goal);
     }
 
+    fn current_line_layer(&self, settings: &Settings) -> Option<impl IntoElement + use<>> {
+        if self.single_line || !settings.editor.highlight_current_line {
+            return None;
+        }
+        let line = self.cursor_line() as f32;
+        let line_height = settings.font.line_height();
+        let color = settings.theme.cursor_line_bg;
+        let scroll = self.scroll.clone();
+        let layer = canvas(
+            |_, _, _| {},
+            move |area, _, window, _| {
+                let offset = scroll.0.borrow().base_handle.offset();
+                let top = area.top() + offset.y + line_height * line;
+                let band = bounds(point(area.left(), top), size(area.size.width, line_height));
+                window.with_content_mask(Some(ContentMask { bounds: area }), |window| {
+                    window.paint_quad(fill(band, color))
+                });
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
+        Some(layer)
+    }
+
     fn reveal_cursor(&self) {
         self.scroll
             .scroll_to_item(self.cursor_line(), ScrollStrategy::Nearest);
@@ -269,26 +393,45 @@ impl Focusable for EditorView {
 }
 
 impl Render for EditorView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = cx.global::<Settings>().clone();
         let entity = cx.entity();
         let focus = self.focus_handle.clone();
+        let popup_open = self.hover.is_shown();
+        let mut context = KeyContext::default();
+        context.add("Editor");
+        context.set(
+            "mode",
+            if self.single_line {
+                "single_line"
+            } else {
+                "full"
+            },
+        );
+        if popup_open {
+            context.add("popup");
+        }
+        if self.completion_visible() {
+            context.add("completion");
+        }
 
         let root = div()
             .track_focus(&self.focus_handle)
-            .key_context(if self.single_line {
-                "Editor mode=single_line"
-            } else {
-                "Editor mode=full"
-            })
+            .key_context(context)
             .relative()
             .size_full()
             .cursor_text()
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _, _, cx| this.dismiss_hover(cx)),
+            )
+            .on_mouse_move(cx.listener(Self::hover_move))
+            .on_scroll(cx.listener(|this, _, _, cx| this.dismiss_hover(cx)))
             .bg(settings.theme.editor_bg)
             .text_size(settings.font.size)
             .text_color(settings.theme.text)
-            .font_family(settings.font.family);
+            .font_family(settings.font.family.clone());
 
         actions::register(root, !self.single_line, cx)
             .child(
@@ -303,6 +446,18 @@ impl Render for EditorView {
                 .size_full(),
             )
             .child(
+                div()
+                    .id("hover-area")
+                    .absolute()
+                    .size_full()
+                    .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                        if !*hovered {
+                            this.hover_left(window, cx);
+                        }
+                    })),
+            )
+            .children(self.current_line_layer(&settings))
+            .child(
                 uniform_list(
                     "lines",
                     self.buffer().len_lines(),
@@ -315,8 +470,14 @@ impl Render for EditorView {
                             trail: !cx.reduce_motion() && !trail.is_zero(),
                         });
                         this.caret.prune_trail(now, trail);
-                        let rows = this.render_rows(range, &settings, saber, window);
-                        if this.caret.has_trail() {
+                        let fade = if cx.reduce_motion() {
+                            Duration::ZERO
+                        } else {
+                            settings.animation.squiggle_fade
+                        };
+                        this.births.sync(this.document.diagnostics().ids(), now);
+                        let rows = this.render_rows(range, &settings, saber, now, fade, window);
+                        if this.caret.has_trail() || this.births.fading(now, fade) {
                             cx.on_next_frame(window, |_, _, cx| cx.notify());
                         }
                         rows
@@ -326,5 +487,7 @@ impl Render for EditorView {
                 .size_full(),
             )
             .children(self.shown_find_bar(cx))
+            .children(self.hover_popup(window, cx))
+            .children(self.completion_popup(window, cx))
     }
 }

@@ -1,10 +1,13 @@
-use gpui::Rgba;
+use gpui::{App, Rgba};
 use std::ops::Range;
-use tree_sitter::{Node, QueryCursor, StreamingIterator};
+use tree_sitter::{Node, Query, QueryCursor, StreamingIterator, TextProvider};
 
 use woofitor_core::Syntax;
 
 use super::EditorView;
+use crate::languages::GlobalLanguages;
+use crate::markdown::{self, Block};
+use crate::settings::Settings;
 use crate::theme::Theme;
 
 #[derive(Default)]
@@ -35,32 +38,87 @@ impl EditorView {
             return SyntaxSpans::default();
         };
 
-        let query = &grammar.highlights;
-        let colors: Vec<Option<Rgba>> = query
-            .capture_names()
-            .iter()
-            .map(|name| theme.syntax_color(name))
-            .collect();
-
         let buffer = self.buffer();
-        let mut cursor = QueryCursor::new();
-        cursor.set_byte_range(bytes);
-        let mut captures = cursor.captures(query, tree.root_node(), |node: Node| {
-            buffer.chunks_in(node.byte_range())
-        });
-
-        let mut found = Vec::new();
-        while let Some((m, i)) = captures.next() {
-            let capture = m.captures()[*i];
-            if let Some(color) = colors[capture.index as usize] {
-                found.push((capture.node.byte_range(), m.pattern_index, color));
-            }
-        }
-
         SyntaxSpans {
-            spans: flatten(found),
+            spans: colored(
+                &grammar.highlights,
+                theme,
+                tree.root_node(),
+                bytes,
+                |node: Node| buffer.chunks_in(node.byte_range()),
+            ),
         }
     }
+
+    pub(super) fn markdown(&mut self, source: &str, cx: &App) -> Vec<Block> {
+        let mut blocks = markdown::parse(source);
+        let Some(grammar) = self.grammar.clone() else {
+            return blocks;
+        };
+        let theme = &cx.global::<Settings>().theme;
+        for block in &mut blocks {
+            let Block::Code {
+                text,
+                language: Some(language),
+                highlights,
+            } = block
+            else {
+                continue;
+            };
+            if !language.eq_ignore_ascii_case(&grammar.name) {
+                continue;
+            }
+            if self.code_parser.is_none() {
+                match cx.global::<GlobalLanguages>().0.read(cx).parser(&grammar) {
+                    Ok(parser) => self.code_parser = Some(parser),
+                    Err(err) => {
+                        eprintln!("woofitor: can't create {} parser: {err}", grammar.name);
+                        return blocks;
+                    }
+                }
+            }
+            let Some(tree) = self
+                .code_parser
+                .as_mut()
+                .and_then(|parser| parser.parse(&*text, None))
+            else {
+                continue;
+            };
+            *highlights = colored(
+                &grammar.highlights,
+                theme,
+                tree.root_node(),
+                0..text.len(),
+                text.as_bytes(),
+            );
+        }
+        blocks
+    }
+}
+
+fn colored<I: AsRef<[u8]>>(
+    query: &Query,
+    theme: &Theme,
+    root: Node,
+    bytes: Range<usize>,
+    text: impl TextProvider<I>,
+) -> Vec<(Range<usize>, Rgba)> {
+    let colors: Vec<Option<Rgba>> = query
+        .capture_names()
+        .iter()
+        .map(|name| theme.syntax_color(name))
+        .collect();
+    let mut cursor = QueryCursor::new();
+    cursor.set_byte_range(bytes);
+    let mut captures = cursor.captures(query, root, text);
+    let mut found = Vec::new();
+    while let Some((m, i)) = captures.next() {
+        let capture = m.captures()[*i];
+        if let Some(color) = colors[capture.index as usize] {
+            found.push((capture.node.byte_range(), m.pattern_index, color));
+        }
+    }
+    flatten(found)
 }
 
 fn flatten(mut captures: Vec<(Range<usize>, usize, Rgba)>) -> Vec<(Range<usize>, Rgba)> {

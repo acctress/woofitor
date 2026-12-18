@@ -1,4 +1,5 @@
 pub mod buffer;
+pub mod diagnostics;
 pub mod document;
 pub mod edit;
 pub mod files;
@@ -10,7 +11,8 @@ pub mod syntax;
 mod word;
 
 pub use buffer::Buffer;
-pub use document::{Document, DocumentError, LineEnding, Saved, Snapshot};
+pub use diagnostics::{Diagnostic, DiagnosticId, Diagnostics, ProviderId, Severity};
+pub use document::{Document, DocumentError, LineEnding, MAX_PENDING_REVISIONS, Saved, Snapshot};
 pub use edit::{Edit, EditError};
 pub use lines::LineEdit;
 pub use syntax::{ParseJob, Parsed, Syntax};
@@ -178,6 +180,18 @@ mod tests {
         assert_eq!(buf.from_utf16(99), 9);
         assert_eq!(Buffer::new("").to_utf16(0), 0);
         assert_eq!(Buffer::new("").from_utf16(5), 0);
+    }
+
+    #[test]
+    fn line_start_inverts_point() {
+        let buf = Buffer::new("ab\r\ncd\n\nx\ry");
+        for offset in [0, 2, 4, 5, 7, 8, 9, 11] {
+            let (row, col) = buf.point(offset);
+            assert_eq!(buf.line_start(row).unwrap() + col, offset);
+        }
+        assert_eq!(buf.line_start(3), Some(8));
+        assert_eq!(buf.line_start(4), None);
+        assert_eq!(Buffer::new("").line_start(0), Some(0));
     }
 
     #[test]

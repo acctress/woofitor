@@ -2,6 +2,8 @@ use gpui::{Rgba, rgb, rgba};
 use serde::{Deserialize, Deserializer, de::Error};
 use std::collections::BTreeMap;
 
+use woofitor_core::Severity;
+
 use crate::settings::merge;
 
 #[derive(Clone, Deserialize)]
@@ -31,11 +33,30 @@ pub struct Theme {
     pub find_match: Rgba,
     #[serde(deserialize_with = "hex")]
     pub find_match_active: Rgba,
+    #[serde(deserialize_with = "hex")]
+    pub error: Rgba,
+    #[serde(deserialize_with = "hex")]
+    pub warning: Rgba,
+    #[serde(deserialize_with = "hex")]
+    pub info: Rgba,
+    #[serde(deserialize_with = "hex")]
+    pub hint: Rgba,
     #[serde(default, deserialize_with = "hex_map")]
     pub syntax: BTreeMap<String, Rgba>,
+    #[serde(default, deserialize_with = "hex_map")]
+    pub accents: BTreeMap<String, Rgba>,
 }
 
 impl Theme {
+    pub fn severity(&self, severity: Severity) -> Rgba {
+        match severity {
+            Severity::Error => self.error,
+            Severity::Warning => self.warning,
+            Severity::Info => self.info,
+            Severity::Hint => self.hint,
+        }
+    }
+
     pub fn syntax_color(&self, capture: &str) -> Option<Rgba> {
         let mut name = capture;
         loop {
@@ -44,6 +65,10 @@ impl Theme {
             }
             name = &name[..name.rfind('.')?];
         }
+    }
+
+    pub fn accent(&self, name: Option<&str>) -> Option<Rgba> {
+        self.accents.get(name?).copied()
     }
 }
 
@@ -81,6 +106,8 @@ struct Base16Palette {
     base0d: Rgba,
     #[serde(rename = "base0E", alias = "base0e", deserialize_with = "hex")]
     base0e: Rgba,
+    #[serde(rename = "base0F", alias = "base0f", deserialize_with = "hex")]
+    base0f: Rgba,
 }
 
 fn base16_table(p: &Base16Palette) -> toml::Table {
@@ -104,6 +131,10 @@ fn base16_table(p: &Base16Palette) -> toml::Table {
         ("hover_bg", p.base02),
         ("find_match", tint(p.base0a, 0.25)),
         ("find_match_active", tint(p.base0a, 0.6)),
+        ("error", p.base08),
+        ("warning", p.base0a),
+        ("info", p.base0d),
+        ("hint", p.base03),
     ]);
     let syntax = hex_table(&[
         ("comment", p.base03),
@@ -143,7 +174,18 @@ fn base16_table(p: &Base16Palette) -> toml::Table {
         ("text.uri", p.base0c),
         ("text.reference", p.base08),
     ]);
+    let accents = hex_table(&[
+        ("red", p.base08),
+        ("orange", p.base09),
+        ("yellow", p.base0a),
+        ("green", p.base0b),
+        ("cyan", p.base0c),
+        ("blue", p.base0d),
+        ("purple", p.base0e),
+        ("brown", p.base0f),
+    ]);
     table.insert("syntax".into(), toml::Value::Table(syntax));
+    table.insert("accents".into(), toml::Value::Table(accents));
     table
 }
 
@@ -236,6 +278,9 @@ mod tests {
         );
         assert_eq!(parsed.theme.syntax_color("string"), Some(rgb(0xa3be8c)));
         assert_eq!(parsed.theme.syntax_color("nonexistent.thing"), None);
+        assert_eq!(parsed.theme.accent(Some("brown")), Some(rgb(0xab7967)));
+        assert_eq!(parsed.theme.accent(Some("nope")), None);
+        assert_eq!(parsed.theme.accent(None), None);
     }
 
     #[test]

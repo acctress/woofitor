@@ -5,6 +5,7 @@ use gpui::{
 };
 
 use super::Workspace;
+use crate::icons::ICON_FONT;
 use crate::settings::{Edge, Settings};
 use crate::ui::Tooltip;
 
@@ -23,6 +24,17 @@ impl Workspace {
                 document.name()
             };
             let id = tab.editor.entity_id();
+            let icon = settings.ui.tab_bar.icons.then(|| {
+                let icon = settings.icons.for_path(document.path());
+                div()
+                    .font_family(ICON_FONT)
+                    .text_color(
+                        theme
+                            .accent(icon.color.as_deref())
+                            .unwrap_or(theme.text_muted),
+                    )
+                    .child(icon.glyph.clone())
+            });
             let path = document
                 .path()
                 .map_or_else(|| document.name(), |p| p.display().to_string());
@@ -33,9 +45,11 @@ impl Workspace {
                 .h_full()
                 .flex()
                 .items_center()
+                .gap(settings.ui.space(1.5))
                 .px(settings.ui.space(2.))
                 .border_r_1()
                 .border_color(theme.border)
+                .children(icon)
                 .child(label)
                 .on_click(cx.listener(move |this, _, window, cx| this.activate(index, window, cx)));
 

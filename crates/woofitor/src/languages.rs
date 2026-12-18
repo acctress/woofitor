@@ -32,6 +32,20 @@ struct LanguageConfig {
     extensions: Vec<String>,
     wasm: Source,
     highlights: Vec<Source>,
+    #[serde(default)]
+    language_server: Option<ServerConfig>,
+}
+
+#[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ServerConfig {
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub roots: Vec<String>,
+    #[serde(default)]
+    pub language_id: Option<String>,
 }
 
 struct Files {
@@ -93,6 +107,10 @@ impl Languages {
                     .any(|e| e.eq_ignore_ascii_case(extension))
             })
             .map(|(name, _)| SharedString::from(name.clone()))
+    }
+
+    pub fn server_for(&self, language: &str) -> Option<ServerConfig> {
+        self.manifest.get(language)?.language_server.clone()
     }
 
     pub fn grammar(&mut self, name: &str, cx: &mut Context<Self>) -> Option<Loading> {

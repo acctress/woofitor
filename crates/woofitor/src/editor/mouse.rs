@@ -1,8 +1,8 @@
 use std::ops::Range;
 
 use gpui::{
-    Context, DispatchPhase, Entity, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, Window,
+    App, Bounds, Context, DispatchPhase, Entity, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, Window, point,
 };
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ enum Unit {
 
 #[derive(Default)]
 pub(super) struct Drag {
-    active: bool,
+    pub(super) active: bool,
     point: Point<Pixels>,
     autoscrolling: bool,
     origin: Option<(Unit, Range<usize>)>,
@@ -34,6 +34,7 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.focus_handle, cx);
+        self.dismiss_completion(cx);
         let offset = self.offset_for_point(event.position, window, cx);
         let unit = match event.click_count {
             2 => Some(Unit::Word),
@@ -160,5 +161,72 @@ impl EditorView {
         let text = buffer.line(line).unwrap_or_default();
         let shaped = shape(&text, &settings.font, settings.theme.text, window);
         buffer.offset_at(line, 0) + shaped.closest_index_for_x(content.x - self.gutter_width)
+    }
+
+    pub(super) fn bounds_for_offset(
+        &self,
+        offset: usize,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        self.bounds_for_bytes(offset..offset, window, cx)
+    }
+
+    pub(super) fn bounds_for_bytes(
+        &self,
+        range: Range<usize>,
+        window: &Window,
+        cx: &App,
+    ) -> Option<Bounds<Pixels>> {
+        let settings = cx.global::<Settings>();
+        let line_height = settings.font.line_height();
+        let (bounds, scroll) = {
+            let state = self.scroll.0.borrow();
+            (state.base_handle.bounds(), state.base_handle.offset())
+        };
+        let buffer = self.buffer();
+        let start = range.start.min(buffer.len());
+        let (line, col) = buffer.point(start);
+        let top = bounds.top() + scroll.y + line_height * line as f32;
+        if top + line_height <= bounds.top() || top >= bounds.bottom() {
+            return None;
+        }
+        let text = buffer.line(line).unwrap_or_default();
+        let line_start = start - col;
+        let first = col.min(text.len());
+        let last = range
+            .end
+            .saturating_sub(line_start)
+            .clamp(first, text.len());
+        let shaped = shape(&text, &settings.font, settings.theme.text, window);
+        let left = bounds.left() + scroll.x + self.gutter_width;
+        Some(Bounds::from_corners(
+            point(left + shaped.x_for_index(first), top),
+            point(left + shaped.x_for_index(last), top + line_height),
+        ))
+    }
+
+    pub(super) fn hit_offset(&self, at: Point<Pixels>, window: &Window, cx: &App) -> Option<usize> {
+        let settings = cx.global::<Settings>();
+        let (bounds, scroll) = {
+            let state = self.scroll.0.borrow();
+            (state.base_handle.bounds(), state.base_handle.offset())
+        };
+        if !bounds.contains(&at) {
+            return None;
+        }
+        let content = at - bounds.origin - scroll;
+        let line = (content.y / settings.font.line_height()).floor();
+        let x = content.x - self.gutter_width;
+        if line < 0. || x < Pixels::ZERO {
+            return None;
+        }
+        let line = line as usize;
+        let buffer = self.buffer();
+        let text = buffer.line(line)?;
+        let shaped = shape(&text, &settings.font, settings.theme.text, window);
+        shaped
+            .index_for_x(x)
+            .map(|index| buffer.offset_at(line, 0) + index)
     }
 }

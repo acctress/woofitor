@@ -67,6 +67,8 @@ context = "Editor && mode == full"
 "f3" = "find::FindNext"
 "shift-f3" = "find::FindPrevious"
 "escape" = "find::CloseFind"
+"ctrl-k ctrl-i" = "editor::ShowHover"
+"ctrl-space" = "completion::Show"
 
 [[binding]]
 context = "FindBar"
@@ -94,3 +96,21 @@ context = "GoToLine > Editor"
 [binding.keys]
 "enter" = "go_to_line::Confirm"
 "escape" = "go_to_line::Cancel"
+
+[[binding]]
+context = "Editor && popup"
+
+[binding.keys]
+"escape" = "editor::DismissPopups"
+
+[[binding]]
+context = "Editor && completion"
+
+[binding.keys]
+"up" = "completion::SelectPrevious"
+"down" = "completion::SelectNext"
+"pageup" = "completion::SelectPageUp"
+"pagedown" = "completion::SelectPageDown"
+"tab" = "completion::Accept"
+"enter" = "completion::Accept"
+"escape" = "completion::Dismiss"

@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::editor::ToggleLineNumbers;
+use crate::plugins::{GlobalPlugins, PluginEvent};
 use crate::project::Project;
 use crate::settings::{ConfigChange, ConfigWrite, Edge, Settings, Side};
 use crate::status_bar::StatusBar;
@@ -64,10 +65,15 @@ pub struct Workspace {
     anims: usize,
     modal: Option<Modal>,
     project: Option<Entity<Project>>,
+    _plugins: Subscription,
 }
 
 impl Workspace {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        let plugins = cx.global::<GlobalPlugins>().0.clone();
+        let _plugins = cx.subscribe(&plugins, |this, plugins, event: &PluginEvent, cx| {
+            this.plugin_event(plugins, event, cx)
+        });
         Self {
             focus_handle: cx.focus_handle(),
             tabs: Vec::new(),
@@ -79,6 +85,7 @@ impl Workspace {
             anims: 0,
             modal: None,
             project: None,
+            _plugins,
         }
     }
 

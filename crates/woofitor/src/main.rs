@@ -1,14 +1,20 @@
 mod command_palette;
-mod config;
 mod context_menu;
+mod documents;
 mod editor;
 mod find_bar;
 mod go_to_line;
+mod icons;
 mod jobs;
 mod keymap;
 mod languages;
+mod live_config;
+mod lsp;
+mod markdown;
 mod picker;
+mod plugins;
 mod project;
+mod queries;
 mod quick_open;
 mod settings;
 mod status_bar;
@@ -31,12 +37,16 @@ fn main() {
         .run(|cx: &mut App| {
             let jobs = cx.new(jobs::Jobs::new);
             cx.set_global(jobs::GlobalJobs(jobs));
-            config::init(cx);
+            let plugins = cx.new(plugins::Plugins::new);
+            cx.set_global(plugins::GlobalPlugins(plugins));
+            icons::register_font(cx);
+            live_config::init(cx);
 
             let window = cx.global::<settings::Settings>().window.clone();
             let bounds = Bounds::centered(None, size(window.width, window.height), cx);
             let languages = cx.new(languages::Languages::new);
             cx.set_global(languages::GlobalLanguages(languages));
+            lsp::init(cx);
 
             cx.open_window(
                 WindowOptions {

@@ -1,14 +1,17 @@
 use gpui::{
-    AppContext, Context, Entity, Focusable, PathPromptOptions, PromptLevel, Subscription, Window,
-    actions,
+    App, AppContext, Context, Entity, Focusable, PathPromptOptions, PromptLevel, Subscription,
+    Window, actions,
 };
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use woofitor_core::{Document, DocumentError};
+use woofitor_core::{Document, DocumentError, ProviderId};
 
 use super::Workspace;
+use crate::documents::{DocumentEvent, PathChanged};
 use crate::editor::EditorView;
+use crate::languages::GlobalLanguages;
+use crate::plugins::{GlobalPlugins, PluginEvent, Plugins};
 use crate::project::Project;
 
 actions!(
@@ -19,6 +22,8 @@ actions!(
 pub(super) struct Tab {
     pub editor: Entity<EditorView>,
     _changed: Subscription,
+    _events: Subscription,
+    _moved: Subscription,
 }
 
 impl Workspace {
@@ -262,8 +267,86 @@ impl Workspace {
         let editor = cx.new(|cx| EditorView::new(document, cx));
         editor.update(cx, |editor, cx| editor.detect_language(cx));
         let _changed = cx.observe(&editor, |_, _, cx| cx.notify());
-        self.tabs.push(Tab { editor, _changed });
+        let _events = cx.subscribe(&editor, |_, _, event: &DocumentEvent, cx| {
+            let plugins = cx.global::<GlobalPlugins>().0.clone();
+            plugins.update(cx, |plugins, cx| plugins.broadcast(event.clone(), cx));
+        });
+        let _moved = cx.subscribe(&editor, |_, editor, _: &PathChanged, cx| {
+            let plugins = cx.global::<GlobalPlugins>().0.clone();
+            let id = editor.read(cx).id();
+            plugins.update(cx, |plugins, cx| {
+                plugins.broadcast(DocumentEvent::Closed { id }, cx)
+            });
+            announce(&editor, &plugins, cx);
+        });
+
+        let plugins = cx.global::<GlobalPlugins>().0.clone();
+        announce(&editor, &plugins, cx);
+        if let Some(path) = editor.read(cx).document().path().map(Path::to_path_buf) {
+            let published = plugins.read(cx).published_for(&path);
+            editor.update(cx, |editor, cx| {
+                for (provider, items) in published {
+                    editor.set_diagnostics(provider, None, items, cx);
+                }
+            });
+        }
+
+        self.tabs.push(Tab {
+            editor,
+            _changed,
+            _events,
+            _moved,
+        });
         self.activate(self.tabs.len() - 1, window, cx);
+    }
+
+    pub(super) fn plugin_event(
+        &mut self,
+        plugins: Entity<Plugins>,
+        event: &PluginEvent,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            PluginEvent::ProviderAdded(provider) => {
+                for tab in &self.tabs {
+                    tab.editor.update(cx, |editor, _| editor.track(*provider));
+                    let opened = opened_event(&tab.editor, cx);
+                    plugins.update(cx, |plugins, cx| plugins.send_to(*provider, opened, cx));
+                }
+            }
+            PluginEvent::ProviderRemoved(provider) => {
+                for tab in &self.tabs {
+                    tab.editor
+                        .update(cx, |editor, cx| editor.untrack(*provider, cx));
+                }
+            }
+            PluginEvent::Untracked { provider, document } => {
+                let target = self
+                    .tabs
+                    .iter()
+                    .find(|tab| tab.editor.read(cx).id() == *document);
+                if let Some(tab) = target {
+                    tab.editor
+                        .update(cx, |editor, cx| editor.untrack(*provider, cx));
+                }
+            }
+            PluginEvent::Diagnostics {
+                provider,
+                path,
+                revision,
+                items,
+            } => {
+                let target = self
+                    .tabs
+                    .iter()
+                    .find(|tab| tab.editor.read(cx).document().path() == Some(path.as_path()));
+                if let Some(tab) = target {
+                    tab.editor.update(cx, |editor, cx| {
+                        editor.set_diagnostics(*provider, *revision, items.clone(), cx)
+                    });
+                }
+            }
+        }
     }
 
     fn activate_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -286,6 +369,11 @@ impl Workspace {
         let Some(index) = self.tabs.iter().position(|tab| &tab.editor == editor) else {
             return;
         };
+        let closed = DocumentEvent::Closed {
+            id: editor.read(cx).id(),
+        };
+        let plugins = cx.global::<GlobalPlugins>().0.clone();
+        plugins.update(cx, |plugins, cx| plugins.broadcast(closed, cx));
         self.tabs.remove(index);
 
         if self.tabs.is_empty() {
@@ -304,6 +392,26 @@ impl Workspace {
         };
         self.activate(active, window, cx);
     }
+}
+
+fn announce(editor: &Entity<EditorView>, plugins: &Entity<Plugins>, cx: &mut App) {
+    let providers: Vec<ProviderId> = plugins.read(cx).providers().collect();
+    editor.update(cx, |editor, _| {
+        for provider in providers {
+            editor.track(provider);
+        }
+    });
+    let opened = opened_event(editor, cx);
+    plugins.update(cx, |plugins, cx| plugins.broadcast(opened, cx));
+}
+
+fn opened_event(editor: &Entity<EditorView>, cx: &App) -> DocumentEvent {
+    let editor = editor.read(cx);
+    let language = editor
+        .document()
+        .path()
+        .and_then(|path| cx.global::<GlobalLanguages>().0.read(cx).for_path(path));
+    editor.opened_event(language)
 }
 
 fn load(path: PathBuf) -> Result<Document, (PathBuf, DocumentError)> {

@@ -60,6 +60,7 @@ impl EntityInputHandler for EditorView {
             .map(|r| self.range_from_utf16(r))
             .unwrap_or(self.selection());
         self.replace(range, text, cx);
+        self.typed(text, cx);
     }
 
     fn replace_and_mark_text_in_range(
@@ -75,12 +76,13 @@ impl EntityInputHandler for EditorView {
 
     fn bounds_for_range(
         &mut self,
-        _range_utf16: Range<usize>,
+        range_utf16: Range<usize>,
         _element_bounds: Bounds<Pixels>,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        None
+        let range = self.range_from_utf16(&range_utf16);
+        self.bounds_for_bytes(range, window, cx)
     }
 
     fn character_index_for_point(

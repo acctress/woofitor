@@ -316,6 +316,7 @@ async fn watch(this: WeakEntity<Project>, root: PathBuf, cx: &mut AsyncApp) {
         p.rescan(cx);
         p.watcher.is_some()
     });
+
     if !matches!(started, Ok(true)) {
         return;
     }

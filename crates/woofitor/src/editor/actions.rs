@@ -42,6 +42,8 @@ actions!(
         MoveLineDown,
         ToggleLineNumbers,
         ToggleLineEnding,
+        ShowHover,
+        DismissPopups,
     ]
 );
 
@@ -63,6 +65,15 @@ pub(super) fn register(root: Div, full: bool, cx: &mut Context<EditorView>) -> D
         .on_action(cx.listener(EditorView::close_find))
         .on_action(cx.listener(EditorView::toggle_lightsaber))
         .on_action(cx.listener(EditorView::toggle_line_ending))
+        .on_action(cx.listener(EditorView::show_hover_action))
+        .on_action(cx.listener(EditorView::show_completions))
+        .on_action(cx.listener(EditorView::completion_next))
+        .on_action(cx.listener(EditorView::completion_previous))
+        .on_action(cx.listener(EditorView::completion_page_down))
+        .on_action(cx.listener(EditorView::completion_page_up))
+        .on_action(cx.listener(EditorView::completion_accept))
+        .on_action(cx.listener(EditorView::completion_dismiss))
+        .on_action(cx.listener(EditorView::dismiss_popups))
 }
 
 fn register_common(root: Div, cx: &mut Context<EditorView>) -> Div {
@@ -265,7 +276,7 @@ impl EditorView {
 
     fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
         if let Ok(Some(range)) = self.document.undo() {
-            self.reparse(cx);
+            self.text_changed(cx);
             self.move_to(range.end, false, window, cx);
             window.notify_text_input_changed(&self.focus_handle);
         }
@@ -273,7 +284,7 @@ impl EditorView {
 
     fn redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
         if let Ok(Some(range)) = self.document.redo() {
-            self.reparse(cx);
+            self.text_changed(cx);
             self.move_to(range.end, false, window, cx);
             window.notify_text_input_changed(&self.focus_handle);
         }

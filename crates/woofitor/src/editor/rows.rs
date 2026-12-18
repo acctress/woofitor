@@ -3,12 +3,17 @@ use gpui::{
     Div, HighlightStyle, ParentElement, Pixels, Rgba, ShapedLine, Styled, StyledText, TextRun,
     Window, div, font, px,
 };
+use std::cmp::Reverse;
 use std::ops::Range;
+use std::time::{Duration, Instant};
+
+use woofitor_core::Severity;
 
 use super::EditorView;
 use super::caret::{Saber, cursor_bar, saber_blade, saber_trail};
 use super::highlight::SyntaxSpans;
 use super::selection::{SelectionEdge, line_span, selection_rect};
+use super::squiggle::{Squiggle, glows, waves};
 use crate::settings::{FontSettings, Settings};
 
 impl EditorView {
@@ -17,6 +22,8 @@ impl EditorView {
         range: Range<usize>,
         settings: &Settings,
         saber: Option<Saber>,
+        now: Instant,
+        fade: Duration,
         window: &mut Window,
     ) -> Vec<Div> {
         let cursor_line = self.cursor_line();
@@ -26,7 +33,23 @@ impl EditorView {
         }
         self.had_selection = !sel.is_empty();
         self.gutter_width = self.measure_gutter(settings, window);
-        let spans = self.syntax_spans(self.visible_bytes(&range), &settings.theme);
+        let visible = self.visible_bytes(&range);
+        let frame = Frame {
+            spans: self.syntax_spans(visible.clone(), &settings.theme),
+            diagnostics: self
+                .document
+                .diagnostics()
+                .overlapping(visible)
+                .map(|(id, d)| {
+                    (
+                        d.range.clone(),
+                        d.severity,
+                        self.births.opacity(id, now, fade),
+                    )
+                })
+                .collect(),
+            selection: sel,
+        };
 
         range
             .clone()
@@ -35,14 +58,11 @@ impl EditorView {
                     visible: &range,
                     saber,
                 });
-                let row = self.render_row(i, cursor, &sel, &spans, settings, window);
+                let row = self.render_row(i, cursor, &frame, settings, window);
                 let numbered = self.gutter_width > px(0.);
-                let highlighted =
-                    i == cursor_line && !self.single_line && settings.editor.highlight_current_line;
                 div()
                     .flex()
                     .w_full()
-                    .when(highlighted, |line| line.bg(settings.theme.cursor_line_bg))
                     .when(numbered, |line| {
                         line.child(gutter(i, i == cursor_line, self.gutter_width, settings))
                     })
@@ -75,8 +95,7 @@ impl EditorView {
         &mut self,
         line: usize,
         cursor: Option<CursorRow>,
-        sel: &Range<usize>,
-        spans: &SyntaxSpans,
+        frame: &Frame,
         settings: &Settings,
         window: &mut Window,
     ) -> Div {
@@ -85,8 +104,10 @@ impl EditorView {
         let text = self.buffer().line(line).unwrap_or_default();
         let line_start = self.buffer().offset_at(line, 0);
         let line_end = line_start + text.len();
+        let sel = &frame.selection;
         let span = line_span(sel, line_start, line_end);
-        let colors = spans.for_line(line_start..line_end);
+        let colors = frame.spans.for_line(line_start..line_end);
+        let squiggled = squiggles(&frame.diagnostics, line_start, &text);
         let first = self.highlights.partition_point(|r| r.end <= line_start);
         let marks: Vec<(usize, usize, bool)> = self.highlights[first..]
             .iter()
@@ -108,7 +129,7 @@ impl EditorView {
             .whitespace_nowrap()
             .relative();
 
-        if !is_cursor_row && span.is_none() && marks.is_empty() {
+        if !is_cursor_row && span.is_none() && marks.is_empty() && squiggled.is_empty() {
             return row.child(line_text(text, colors));
         }
 
@@ -157,10 +178,28 @@ impl EditorView {
         }
 
         let line_height = settings.font.line_height();
+        let squiggle_style = settings.editor.squiggle;
+        let shapes: Vec<Squiggle> = squiggled
+            .into_iter()
+            .map(|(range, severity, opacity)| {
+                let color = theme.severity(severity);
+                Squiggle {
+                    left: shaped.x_for_index(range.start),
+                    right: shaped.x_for_index(range.end),
+                    color: Rgba {
+                        a: color.a * opacity,
+                        ..color
+                    },
+                }
+            })
+            .collect();
+        row = row.children(glows(&shapes, line_height, &squiggle_style));
+        let wave = (!shapes.is_empty()).then(|| waves(shapes, squiggle_style));
+
         let trail = settings.animation.saber_trail;
         let glow = theme.cursor_glow.unwrap_or(theme.cursor);
         match cursor {
-            None => row.child(line_text(text, colors)),
+            None => row.child(line_text(text, colors)).children(wave),
             Some(CursorRow {
                 visible,
                 saber: Some(saber),
@@ -174,9 +213,11 @@ impl EditorView {
                     trail,
                 ))
                 .child(line_text(text, colors))
+                .children(wave)
                 .child(saber_blade(&self.caret, settings, glow)),
             Some(CursorRow { saber: None, .. }) => row
                 .child(line_text(text, colors))
+                .children(wave)
                 .child(cursor_bar(&self.caret, settings, theme.cursor)),
         }
     }
@@ -197,6 +238,39 @@ fn gutter(line: usize, current: bool, width: Pixels, settings: &Settings) -> Div
         .child((line + 1).to_string())
 }
 
+fn squiggles(
+    diagnostics: &[(Range<usize>, Severity, f32)],
+    line_start: usize,
+    text: &str,
+) -> Vec<(Range<usize>, Severity, f32)> {
+    let line_end = line_start + text.len();
+    let mut found: Vec<(Range<usize>, Severity, f32)> = diagnostics
+        .iter()
+        .filter(|(range, _, _)| {
+            if range.is_empty() {
+                line_start <= range.start && range.start <= line_end
+            } else {
+                range.start < line_end && range.end > line_start
+            }
+        })
+        .filter_map(|(range, severity, opacity)| {
+            let start = range.start.max(line_start) - line_start;
+            let end = range.end.min(line_end) - line_start;
+            let local = if start < end {
+                start..end
+            } else if let Some(c) = text[start..].chars().next() {
+                start..start + c.len_utf8()
+            } else {
+                let c = text[..start].chars().next_back()?;
+                start - c.len_utf8()..start
+            };
+            Some((local, *severity, *opacity))
+        })
+        .collect();
+    found.sort_by_key(|(_, severity, _)| Reverse(*severity));
+    found
+}
+
 fn line_text(text: String, colors: Vec<(Range<usize>, Rgba)>) -> StyledText {
     StyledText::new(text).with_highlights(colors.into_iter().map(|(range, color)| {
         (
@@ -207,6 +281,12 @@ fn line_text(text: String, colors: Vec<(Range<usize>, Rgba)>) -> StyledText {
             },
         )
     }))
+}
+
+struct Frame {
+    selection: Range<usize>,
+    spans: SyntaxSpans,
+    diagnostics: Vec<(Range<usize>, Severity, f32)>,
 }
 
 #[derive(Clone, Copy)]
@@ -233,4 +313,33 @@ pub(super) fn shape(
     window
         .text_system()
         .shape_line(text.to_string().into(), font_settings.size, &[run], None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn squiggles_clip_widen_and_put_errors_last() {
+        let diagnostics = [
+            (2..12, Severity::Warning, 1.),
+            (4..4, Severity::Info, 1.),
+            (10..10, Severity::Hint, 0.5),
+            (4..6, Severity::Error, 1.),
+            (20..25, Severity::Error, 1.),
+        ];
+        assert_eq!(
+            squiggles(&diagnostics, 0, "let é"),
+            [
+                (4..6, Severity::Info, 1.),
+                (2..6, Severity::Warning, 1.),
+                (4..6, Severity::Error, 1.),
+            ]
+        );
+        assert_eq!(
+            squiggles(&diagnostics, 7, "abc"),
+            [(2..3, Severity::Hint, 0.5), (0..3, Severity::Warning, 1.)]
+        );
+        assert!(squiggles(&[(3..3, Severity::Error, 1.)], 3, "").is_empty());
+    }
 }

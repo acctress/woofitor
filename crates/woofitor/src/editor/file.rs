@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use super::EditorView;
 use super::actions::{Save, SaveAs};
+use crate::documents::{DocumentEvent, PathChanged};
 
 impl EditorView {
     pub(super) fn save(&mut self, _: &Save, window: &mut Window, cx: &mut Context<Self>) {
@@ -46,8 +47,13 @@ impl EditorView {
         cx.spawn(async move |this, cx| match write.await {
             Ok(saved) => this
                 .update(cx, |this, cx| {
+                    let moved = this.document.path() != Some(path.as_path());
                     this.document.finish_save(saved);
                     this.detect_language(cx);
+                    if moved {
+                        cx.emit(PathChanged);
+                    }
+                    cx.emit(DocumentEvent::Saved { id: this.id });
                     cx.notify();
                 })
                 .is_ok(),

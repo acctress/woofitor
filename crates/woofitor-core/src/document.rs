@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::fmt::Formatter;
 use std::io::Write;
@@ -5,9 +6,12 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::diagnostics::{shift, shift_range};
 use crate::history::History;
 use crate::syntax::{ParseJob, Parsed, Syntax};
-use crate::{Buffer, Edit, EditError};
+
+pub const MAX_PENDING_REVISIONS: u64 = 256;
+use crate::{Buffer, Diagnostic, Diagnostics, Edit, EditError, ProviderId};
 
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
@@ -145,6 +149,11 @@ pub struct Document {
     bom: bool,
     edits: u64,
     syntax: Option<Syntax>,
+    diagnostics: Diagnostics,
+    changes: Vec<(u64, Edit, Buffer)>,
+    log: VecDeque<(u64, Edit)>,
+    log_base: u64,
+    pins: BTreeMap<ProviderId, u64>,
 }
 
 impl Default for Document {
@@ -163,6 +172,11 @@ impl Document {
             bom: false,
             edits: 0,
             syntax: None,
+            diagnostics: Diagnostics::default(),
+            changes: Vec::new(),
+            log: VecDeque::new(),
+            log_base: 0,
+            pins: BTreeMap::new(),
         }
     }
 
@@ -191,6 +205,11 @@ impl Document {
             bom,
             edits: 0,
             syntax: None,
+            diagnostics: Diagnostics::default(),
+            changes: Vec::new(),
+            log: VecDeque::new(),
+            log_base: 0,
+            pins: BTreeMap::new(),
         })
     }
 
@@ -209,36 +228,132 @@ impl Document {
 
     pub fn apply(&mut self, edit: Edit) -> Result<(), EditError> {
         let inverse = self.history.apply(&mut self.buffer, edit)?;
-        self.changed(&inverse);
+        self.changed(&inverse, self.buffer.clone());
+        Ok(())
+    }
+
+    pub fn apply_group(&mut self, edits: Vec<Edit>) -> Result<(), EditError> {
+        let steps = self.history.apply_group(&mut self.buffer, edits)?;
+        self.replayed(steps);
         Ok(())
     }
 
     pub fn undo(&mut self) -> Result<Option<Range<usize>>, EditError> {
-        let Some(inverse) = self.history.undo(&mut self.buffer)? else {
+        let Some(steps) = self.history.undo(&mut self.buffer)? else {
             return Ok(None);
         };
-        self.changed(&inverse);
+        let range = self.replayed(steps);
         self.sync_line_ending();
-        Ok(Some(inverse.start..inverse.end))
+        Ok(range)
     }
 
     pub fn redo(&mut self) -> Result<Option<Range<usize>>, EditError> {
-        let Some(inverse) = self.history.redo(&mut self.buffer)? else {
+        let Some(steps) = self.history.redo(&mut self.buffer)? else {
             return Ok(None);
         };
-        self.changed(&inverse);
+        let range = self.replayed(steps);
         self.sync_line_ending();
-        Ok(Some(inverse.start..inverse.end))
+        Ok(range)
     }
 
-    fn changed(&mut self, inverse: &Edit) {
+    fn replayed(&mut self, steps: Vec<(Edit, Buffer)>) -> Option<Range<usize>> {
+        let mut last = None;
+        for (inverse, buffer) in steps {
+            last = Some(inverse.start..inverse.end);
+            self.changed(&inverse, buffer);
+        }
+        last
+    }
+
+    fn changed(&mut self, inverse: &Edit, buffer: Buffer) {
         self.edits += 1;
         if let Some(syntax) = &mut self.syntax {
-            syntax.edit(&self.buffer, inverse, self.edits);
+            syntax.edit(&buffer, inverse, self.edits);
         }
+        self.diagnostics.edit(inverse);
+        self.changes.push((self.edits, inverse.clone(), buffer));
+        self.log.push_back((self.edits, inverse.clone()));
+        self.trim_log();
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.edits
+    }
+
+    pub fn take_changes(&mut self) -> Vec<(u64, Edit, Buffer)> {
+        std::mem::take(&mut self.changes)
+    }
+
+    pub fn track(&mut self, provider: ProviderId) {
+        self.pins.entry(provider).or_insert(self.edits);
+    }
+
+    pub fn untrack(&mut self, provider: ProviderId) {
+        self.pins.remove(&provider);
+        self.diagnostics.clear(provider);
+        self.trim_log();
+    }
+
+    pub fn set_diagnostics(
+        &mut self,
+        provider: ProviderId,
+        revision: u64,
+        mut items: Vec<Diagnostic>,
+    ) -> bool {
+        if revision > self.edits || revision < self.log_base {
+            return false;
+        }
+        for (_, inverse) in self.log.iter().filter(|(at, _)| *at > revision) {
+            shift(items.iter_mut(), inverse);
+        }
+        self.diagnostics.set(provider, items, &self.buffer);
+        if let Some(pin) = self.pins.get_mut(&provider) {
+            *pin = (*pin).max(revision);
+        }
+        self.trim_log();
+        true
+    }
+
+    pub fn providers(&self) -> impl Iterator<Item = ProviderId> + '_ {
+        self.pins.keys().copied()
+    }
+
+    pub fn map_range(&self, revision: u64, range: Range<usize>) -> Option<Range<usize>> {
+        if revision > self.edits || revision < self.log_base {
+            return None;
+        }
+        Some(
+            self.log
+                .iter()
+                .filter(|(at, _)| *at > revision)
+                .fold(range, |range, (_, inverse)| shift_range(&range, inverse)),
+        )
+    }
+
+    fn trim_log(&mut self) {
+        let floor = self
+            .pins
+            .values()
+            .copied()
+            .min()
+            .unwrap_or(self.edits)
+            .max(self.log_base)
+            .max(self.edits.saturating_sub(MAX_PENDING_REVISIONS));
+        while self.log.front().is_some_and(|(at, _)| *at <= floor) {
+            self.log.pop_front();
+        }
+        self.log_base = floor;
+    }
+
+    pub fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
     }
 
     pub fn set_syntax(&mut self, syntax: Option<Syntax>) {
+        self.untrack(ProviderId::SYNTAX);
+        if syntax.is_some() {
+            self.track(ProviderId::SYNTAX);
+        }
         self.syntax = syntax;
     }
 
@@ -250,10 +365,18 @@ impl Document {
         self.syntax.as_mut()?.start_parse(&self.buffer, self.edits)
     }
 
-    pub fn finish_parse(&mut self, parsed: Parsed) -> bool {
-        self.syntax
-            .as_mut()
-            .is_some_and(|syntax| syntax.finish(parsed))
+    pub fn finish_parse(&mut self, mut parsed: Parsed) -> bool {
+        let Some(syntax) = &mut self.syntax else {
+            return false;
+        };
+        if !syntax.owns(&parsed) {
+            return false;
+        }
+        let revision = parsed.revision();
+        let errors = parsed.take_errors();
+        let again = syntax.finish(parsed);
+        self.set_diagnostics(ProviderId::SYNTAX, revision, errors);
+        again
     }
 
     pub fn set_line_ending(&mut self, ending: LineEnding) {
@@ -319,6 +442,22 @@ mod tests {
         let path = temp_path(name);
         std::fs::write(&path, bytes).unwrap();
         path
+    }
+
+    const LSP: ProviderId = ProviderId(1);
+    const LINTER: ProviderId = ProviderId(2);
+
+    fn warning(range: Range<usize>) -> Diagnostic {
+        Diagnostic {
+            range,
+            severity: crate::Severity::Warning,
+            message: "unused".into(),
+            source: None,
+        }
+    }
+
+    fn ranges(doc: &Document) -> Vec<Range<usize>> {
+        doc.diagnostics().iter().map(|d| d.range.clone()).collect()
     }
 
     fn insert(at: usize, text: &str) -> Edit {
@@ -437,6 +576,23 @@ mod tests {
     }
 
     #[test]
+    fn diagnostics_follow_edits_undo_and_redo() {
+        let mut doc = Document::new();
+        doc.apply(insert(0, "let x = 1")).unwrap();
+        doc.break_group();
+        assert!(doc.set_diagnostics(LSP, doc.revision(), vec![warning(4..5)]));
+        let range = |doc: &Document| doc.diagnostics().iter().next().unwrap().range.clone();
+
+        doc.apply(insert(0, "pub ")).unwrap();
+        assert_eq!(range(&doc), 8..9);
+        doc.undo().unwrap();
+        assert_eq!(range(&doc), 4..5);
+        doc.redo().unwrap();
+        assert_eq!(range(&doc), 8..9);
+        assert_eq!(doc.buffer().text(8..9), "x");
+    }
+
+    #[test]
     fn edits_during_a_save_stay_dirty() {
         let path = temp_path("during.txt");
         let mut doc = Document::new();
@@ -473,5 +629,172 @@ mod tests {
         assert_eq!(LineEnding::LF.normalize(mixed), "a\nb\nc\nd");
         assert_eq!(LineEnding::CRLF.normalize(mixed), "a\r\nb\r\nc\r\nd");
         assert_eq!(LineEnding::CRLF.normalize("no breaks"), "no breaks");
+    }
+
+    #[test]
+    fn revision_only_goes_up() {
+        let mut doc = Document::new();
+        let before = doc.version();
+        doc.apply(insert(0, "a")).unwrap();
+        assert_eq!(doc.revision(), 1);
+        doc.undo().unwrap();
+        assert_eq!(doc.version(), before);
+        assert_eq!(doc.revision(), 2);
+        doc.redo().unwrap();
+        assert_eq!(doc.revision(), 3);
+    }
+
+    #[test]
+    fn take_changes_returns_each_edit_once_in_order() {
+        let mut doc = Document::new();
+        doc.apply(insert(0, "ab")).unwrap();
+        doc.undo().unwrap();
+        let changes = doc.take_changes();
+        let summary: Vec<(u64, usize, usize, &str, String)> = changes
+            .iter()
+            .map(|(at, e, text)| (*at, e.start, e.end, e.text.as_str(), text.to_string()))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                (1, 0, 2, "", "ab".to_string()),
+                (2, 0, 0, "ab", String::new())
+            ]
+        );
+        assert!(doc.take_changes().is_empty());
+    }
+
+    #[test]
+    fn late_results_are_shifted_through_later_edits() {
+        let mut doc = Document::new();
+        doc.apply(insert(0, "let x = 1")).unwrap();
+        doc.track(LSP);
+        let asked = doc.revision();
+        doc.apply(insert(0, "pub ")).unwrap();
+        doc.apply(insert(13, ";")).unwrap();
+
+        assert!(doc.set_diagnostics(LSP, asked, vec![warning(4..5), warning(9..9)]));
+        assert_eq!(ranges(&doc), [8..9, 14..14]);
+        assert_eq!(doc.buffer().text(8..9), "x");
+    }
+
+    #[test]
+    fn ranges_from_older_revisions_follow_later_edits() {
+        let mut doc = Document::new();
+        doc.apply(insert(0, "let x = 1")).unwrap();
+        doc.track(LSP);
+        let asked = doc.revision();
+        doc.apply(insert(0, "pub ")).unwrap();
+        doc.apply(insert(9, "yz")).unwrap();
+        assert_eq!(doc.map_range(asked, 4..5), Some(8..9));
+        assert_eq!(doc.map_range(asked, 0..9), Some(4..15));
+        assert_eq!(doc.buffer().text(8..11), "xyz");
+        assert_eq!(doc.map_range(doc.revision(), 0..3), Some(0..3));
+        assert_eq!(doc.map_range(doc.revision() + 1, 0..3), None);
+    }
+
+    #[test]
+    fn a_silent_provider_only_holds_back_a_bounded_log() {
+        let mut doc = Document::new();
+        doc.track(LSP);
+        let asked = doc.revision();
+        for _ in 0..MAX_PENDING_REVISIONS + 10 {
+            doc.apply(insert(0, "x")).unwrap();
+        }
+        assert_eq!(doc.log.len() as u64, MAX_PENDING_REVISIONS);
+        assert!(!doc.set_diagnostics(LSP, asked, vec![warning(0..1)]));
+        let recent = doc.revision() - MAX_PENDING_REVISIONS;
+        assert!(doc.set_diagnostics(LSP, recent, vec![warning(0..1)]));
+    }
+
+    #[test]
+    fn results_the_log_cannot_map_are_dropped() {
+        let mut doc = Document::new();
+        doc.apply(insert(0, "abc")).unwrap();
+        let old = doc.revision();
+        doc.apply(insert(0, "x")).unwrap();
+
+        assert!(!doc.set_diagnostics(LSP, old, vec![warning(0..1)]));
+        assert!(!doc.set_diagnostics(LSP, doc.revision() + 1, vec![warning(0..1)]));
+        assert!(doc.diagnostics().is_empty());
+        assert!(doc.set_diagnostics(LSP, doc.revision(), vec![warning(0..1)]));
+    }
+
+    #[test]
+    fn the_log_is_kept_for_the_slowest_provider() {
+        let mut doc = Document::new();
+        doc.apply(insert(0, "abc")).unwrap();
+        doc.track(LSP);
+        doc.track(LINTER);
+        let start = doc.revision();
+        doc.apply(insert(0, "x")).unwrap();
+
+        assert!(doc.set_diagnostics(LSP, doc.revision(), vec![warning(1..2)]));
+        assert!(doc.set_diagnostics(LINTER, start, vec![warning(0..1)]));
+        assert_eq!(ranges(&doc), [1..2, 1..2]);
+
+        doc.apply(insert(0, "y")).unwrap();
+        doc.untrack(LINTER);
+        assert_eq!(ranges(&doc), [2..3]);
+        assert!(!doc.set_diagnostics(LSP, start, vec![warning(0..1)]));
+    }
+
+    #[test]
+    fn providers_do_not_overwrite_each_other() {
+        let mut doc = Document::new();
+        doc.apply(insert(0, "abcdef")).unwrap();
+        assert!(doc.set_diagnostics(LSP, doc.revision(), vec![warning(0..1)]));
+        assert!(doc.set_diagnostics(LINTER, doc.revision(), vec![warning(3..4)]));
+        assert_eq!(doc.diagnostics().iter().count(), 2);
+
+        assert!(doc.set_diagnostics(LSP, doc.revision(), Vec::new()));
+        assert_eq!(ranges(&doc), [3..4]);
+    }
+
+    fn rust_syntax() -> Syntax {
+        let mut parser = tree_sitter::Parser::new();
+        parser
+            .set_language(&tree_sitter_rust::LANGUAGE.into())
+            .unwrap();
+        Syntax::new(parser)
+    }
+
+    #[test]
+    fn syntax_errors_from_a_late_parse_land_on_the_current_text() {
+        let mut doc = Document::new();
+        doc.apply(insert(0, "fn main() { let x = 1 }")).unwrap();
+        doc.set_syntax(Some(rust_syntax()));
+        let job = doc.start_parse().unwrap();
+        doc.apply(insert(0, "// hi\n")).unwrap();
+
+        assert!(doc.finish_parse(job.run()));
+        let missing: Vec<Range<usize>> = doc
+            .diagnostics()
+            .iter()
+            .filter(|d| d.message == "missing `;`")
+            .map(|d| d.range.clone())
+            .collect();
+        assert_eq!(missing, [27..27]);
+        assert_eq!(doc.buffer().text(26..28), "1 ");
+    }
+
+    #[test]
+    fn replacing_the_syntax_drops_its_errors_and_stale_parses() {
+        let mut doc = Document::new();
+        doc.apply(insert(0, "fn main( {}")).unwrap();
+        doc.set_syntax(Some(rust_syntax()));
+        let job = doc.start_parse().unwrap();
+        doc.finish_parse(job.run());
+        assert!(!doc.diagnostics().is_empty());
+
+        let stale = {
+            doc.set_syntax(Some(rust_syntax()));
+            let job = doc.start_parse().unwrap();
+            doc.set_syntax(None);
+            job.run()
+        };
+        assert!(doc.diagnostics().is_empty());
+        assert!(!doc.finish_parse(stale));
+        assert!(doc.diagnostics().is_empty());
     }
 }

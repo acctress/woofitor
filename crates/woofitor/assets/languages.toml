@@ -11,6 +11,7 @@ wasm = { url = "https://github.com/tree-sitter/tree-sitter-c/releases/download/v
 highlights = [
     { url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-c/v0.24.2/queries/highlights.scm", sha256 = "3378d854dda695b2b282b9468247524ed4271ef74af691033d2e36883379409c" },
 ]
+language_server = { command = "clangd", roots = ["compile_commands.json", ".clangd", "CMakeLists.txt", "Makefile"] }
 
 [cpp]
 extensions = ["cc", "cpp", "cxx", "c++", "hh", "hpp", "hxx"]
@@ -19,6 +20,7 @@ highlights = [
     { url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-c/v0.23.6/queries/highlights.scm", sha256 = "3378d854dda695b2b282b9468247524ed4271ef74af691033d2e36883379409c" },
     { url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-cpp/v0.23.4/queries/highlights.scm", sha256 = "52136576a9a9dacd9e95a8de0f351689bf46140738572ab4e9f24c9278e6b458" },
 ]
+language_server = { command = "clangd", roots = ["compile_commands.json", ".clangd", "CMakeLists.txt", "Makefile"] }
 
 [c_sharp]
 extensions = ["cs"]
@@ -40,6 +42,7 @@ wasm = { url = "https://github.com/tree-sitter/tree-sitter-go/releases/download/
 highlights = [
     { url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-go/v0.25.0/queries/highlights.scm", sha256 = "81182c986547eba7fa6316e82dfd621fb13b8fc89efac85432aee51a48ed0896" },
 ]
+language_server = { command = "gopls", roots = ["go.work", "go.mod"] }
 
 [haskell]
 extensions = ["hs"]
@@ -70,6 +73,7 @@ highlights = [
     { url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-javascript/v0.25.0/queries/highlights-jsx.scm", sha256 = "0cad1712acaf40804bc5dc7c8476858752c1f549cdf7d8c63c747317be0f8fa6" },
     { url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-javascript/v0.25.0/queries/highlights-params.scm", sha256 = "bbe7a58cacfb1c954cb0eab44779fd80421ed59b762b975723447207635de50d" },
 ]
+language_server = { command = "typescript-language-server", args = ["--stdio"], roots = ["package.json", "jsconfig.json"] }
 
 [json]
 extensions = ["json"]
@@ -84,6 +88,7 @@ wasm = { url = "https://github.com/tree-sitter-grammars/tree-sitter-lua/releases
 highlights = [
     { url = "https://raw.githubusercontent.com/tree-sitter-grammars/tree-sitter-lua/v0.5.0/queries/highlights.scm", sha256 = "d2625fb712357f86386878602d18845f9f3e90fee81f02a5ecd87be6512918d1" },
 ]
+language_server = { command = "lua-language-server", roots = [".luarc.json"] }
 
 [markdown]
 extensions = ["md", "markdown"]
@@ -105,6 +110,7 @@ wasm = { url = "https://github.com/tree-sitter/tree-sitter-python/releases/downl
 highlights = [
     { url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-python/v0.25.0/queries/highlights.scm", sha256 = "a6708f209381618e2b398972c8f1ccd892f0c064eab35a2a3f911c3e22e79a7e" },
 ]
+language_server = { command = "pyright-langserver", args = ["--stdio"], roots = ["pyproject.toml", "setup.py", "requirements.txt"] }
 
 [ruby]
 extensions = ["rb"]
@@ -119,6 +125,7 @@ wasm = { url = "https://github.com/tree-sitter/tree-sitter-rust/releases/downloa
 highlights = [
     { url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-rust/v0.24.2/queries/highlights.scm", sha256 = "0f0343107f14a7690157f51090a979eb8f8bfe4eada7c61763ddb4c54b1311d1" },
 ]
+language_server = { command = "rust-analyzer", roots = ["Cargo.toml"] }
 
 [scala]
 extensions = ["scala", "sbt", "sc"]
@@ -133,6 +140,7 @@ wasm = { url = "https://github.com/tree-sitter-grammars/tree-sitter-toml/release
 highlights = [
     { url = "https://raw.githubusercontent.com/tree-sitter-grammars/tree-sitter-toml/v0.7.0/queries/highlights.scm", sha256 = "2fb5c61d33a70389312254c9c392e2c5dd6313d958d6e5f8f74cadd5e0811707" },
 ]
+language_server = { command = "taplo", args = ["lsp", "stdio"] }
 
 [tsx]
 extensions = ["tsx"]
@@ -142,6 +150,7 @@ highlights = [
     { url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-javascript/v0.23.1/queries/highlights-jsx.scm", sha256 = "0cad1712acaf40804bc5dc7c8476858752c1f549cdf7d8c63c747317be0f8fa6" },
     { url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-javascript/v0.23.1/queries/highlights.scm", sha256 = "d3630ae6dc9b2b27b230b5f8bb92b05cd491fb12bff353dae62a0a6d780461ee" },
 ]
+language_server = { command = "typescript-language-server", args = ["--stdio"], roots = ["package.json", "tsconfig.json"], language_id = "typescriptreact" }
 
 [typescript]
 extensions = ["ts", "mts", "cts"]
@@ -150,6 +159,7 @@ highlights = [
     { url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-typescript/v0.23.2/queries/highlights.scm", sha256 = "e0c35adb819127bfd4f853fac5419e7d8ba44760246201d04a4a5ce0228a10c5" },
     { url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-javascript/v0.23.1/queries/highlights.scm", sha256 = "d3630ae6dc9b2b27b230b5f8bb92b05cd491fb12bff353dae62a0a6d780461ee" },
 ]
+language_server = { command = "typescript-language-server", args = ["--stdio"], roots = ["package.json", "tsconfig.json"] }
 
 [yaml]
 extensions = ["yaml", "yml"]
@@ -164,3 +174,4 @@ wasm = { url = "https://github.com/tree-sitter-grammars/tree-sitter-zig/releases
 highlights = [
     { url = "https://raw.githubusercontent.com/tree-sitter-grammars/tree-sitter-zig/v1.1.2/queries/highlights.scm", sha256 = "27a7ffc77086ec6394c04e59b42f0da4c9d3c294a0225bc155c80305ee54ca86" },
 ]
+language_server = { command = "zls", roots = ["build.zig"] }
